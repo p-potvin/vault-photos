@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     choosePhoto: () => ipcRenderer.invoke('photo:choose'),
     showInFolder: file => ipcRenderer.invoke('file:show', file),
     deleteItem: file => ipcRenderer.invoke('file:delete', file),
+    deleteItems: files => ipcRenderer.invoke('file:delete-many', files),
     saveEditedImage: data => ipcRenderer.invoke('file:save', data),
     enhanceImageRealESRGAN: file => ipcRenderer.invoke('image:enhance', file, 'upscale'),
     enhanceImageMagick: (file, operation) => ipcRenderer.invoke('image:enhance', file, operation),

@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Gateway, gatewayUrl, GatewayError } = require('../src/gateway');
 const { boxesForPerson, frameImage, zoomAt, mapBox } = require('../src/framing');
 
@@ -81,4 +84,59 @@ test('recognition boxes map from prepared image pixels to the original', () => {
     assert.deepEqual(mapBox([10, 20, 200, 300], { width: 1600, height: 800 },
         { width: 4000, height: 2000 }), [25, 50, 500, 750]);
     assert.throws(() => mapBox([1, 2], { width: 1, height: 1 }, { width: 2, height: 2 }));
+});
+
+test('virtual folder migration merges legacy data and enforces move and item types', () => {
+    const existingId = 'vf_existing';
+    const context = {
+        window: {
+            appSettings: {
+                virtualFolders: {
+                    version: 2,
+                    folders: [{ id: existingId, name: 'Trips', type: 'album', parentId: null }],
+                    items: { [existingId]: ['C:\\photos\\one.jpg'] },
+                },
+                folders: [
+                    { name: 'Trips', parent: 'root', type: 'album' },
+                    { name: '2026', parent: 'root/Trips', type: 'album' },
+                ],
+                folderContents: {
+                    'root/Trips': ['C:\\photos\\one.jpg', 'C:\\photos\\two.jpg'],
+                    'root/Trips/2026': ['C:\\photos\\three.jpg'],
+                },
+            },
+        },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        console,
+        Math,
+        Date,
+    };
+    context.window.window = context.window;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'virtual-folders.js'), 'utf8'), context);
+    const vf = context.window.vf;
+    vf.migrateLegacy();
+    assert.deepEqual([...context.window.appSettings.virtualFolders.items[existingId]],
+        ['C:\\photos\\one.jpg', 'C:\\photos\\two.jpg']);
+    const child = vf.byName('2026', existingId, 'album');
+    assert.ok(child);
+    assert.equal(vf.itemsOf(child.id)[0], 'C:\\photos\\three.jpg');
+    assert.equal(context.window.appSettings.folders, undefined);
+
+    const duplicate = vf.create({ name: 'Duplicate', type: 'album' }).folder;
+    const target = vf.create({ name: 'Target', type: 'album' }).folder;
+    const same = vf.create({ name: 'Duplicate', type: 'album', parentId: target.id });
+    assert.equal(same.ok, true);
+    const duplicateMove = vf.move(duplicate.id, target.id);
+    assert.equal(duplicateMove.ok, false);
+
+    const album = vf.create({ name: 'Types', type: 'album' }).folder;
+    context.window.allItems = [{ path: 'C:\\photos\\known.jpg', type: 'image' }];
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(vf.addItems(album.id, [
+            'C:\\photos\\known.jpg',
+            'C:\\photos\\missing.png',
+            'C:\\notes\\readme.txt',
+        ]))),
+        { added: 2, rejected: 1 }
+    );
 });

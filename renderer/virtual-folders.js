@@ -165,11 +165,52 @@
         // They are not recoverable without a matching folder entry, and keeping
         // them just bloats settings.
 
-        // If v2 already had data, MERGE rather than overwrite (defensive).
+        // If v2 already had data, merge by stable name-path and preserve both item sets.
         if (Array.isArray(vf.folders) && vf.folders.length) {
-            // Keep existing ids untouched; append any legacy folders whose name+parent
-            // collision is unlikely in practice. (For single-user app, this branch
-            // is essentially "we already migrated"; we still drop legacy keys below.)
+            const existingById = new Map(vf.folders.map(folder => [folder.id, folder]));
+            const existingByKey = new Map();
+            const keyForExisting = (folder, seen = new Set()) => {
+                if (seen.has(folder.id)) return null;
+                seen.add(folder.id);
+                if (!folder.parentId) return `root/${folder.name}`;
+                const parent = existingById.get(folder.parentId);
+                const parentKey = parent ? keyForExisting(parent, seen) : 'root';
+                return parentKey ? `${parentKey}/${folder.name}` : null;
+            };
+            for (const folder of vf.folders) {
+                const key = keyForExisting(folder);
+                if (key) existingByKey.set(`${folder.type}\0${key}`, folder);
+            }
+
+            const mergedIdByKey = new Map();
+            const itemMerges = [];
+            const folderAdds = [];
+            for (const { id, lf, key } of minted) {
+                const type = (lf.type === 'album' || lf.type === 'playlist') ? lf.type : 'collection';
+                const existing = existingByKey.get(`${type}\0${key}`);
+                mergedIdByKey.set(key, existing ? existing.id : id);
+                if (!existing) continue;
+                itemMerges.push([existing.id, newItems[id] || []]);
+            }
+            for (const { id, lf, key } of minted) {
+                const type = (lf.type === 'album' || lf.type === 'playlist') ? lf.type : 'collection';
+                if (mergedIdByKey.get(key) !== id) continue;
+                const parentKey = norm(lf.parent);
+                const parentId = parentKey === 'root' ? null : mergedIdByKey.get(parentKey);
+                if (parentKey !== 'root' && !parentId) {
+                    console.error('[virtual-folders] Legacy migration incomplete; preserving legacy keys.');
+                    return;
+                }
+                const folder = newFolders.find(item => item.id === id);
+                folderAdds.push([{ ...folder, type, parentId }, newItems[id]]);
+            }
+            for (const [id, paths] of itemMerges) {
+                vf.items[id] = [...new Set([...(vf.items[id] || []), ...paths])];
+            }
+            for (const [folder, paths] of folderAdds) {
+                vf.folders.push(folder);
+                if (paths) vf.items[folder.id] = paths.slice();
+            }
         } else {
             vf.folders = newFolders;
             vf.items = newItems;
@@ -305,6 +346,13 @@
             const desc = new Set(descendants(folder.id));
             if (desc.has(targetId)) return { ok: false, error: 'Cannot move a folder into its own descendant' };
         }
+        const dupe = store().folders.some(f =>
+            f.id !== folder.id &&
+            f.name.toLowerCase() === folder.name.toLowerCase() &&
+            (f.parentId || null) === targetId &&
+            f.type === folder.type
+        );
+        if (dupe) return { ok: false, error: 'A folder with this name already exists here' };
         folder.parentId = targetId;
         save();
         return { ok: true, folder };
@@ -342,8 +390,8 @@
             const p = (typeof raw === 'string') ? raw : (raw && raw.path);
             if (!p) continue;
             const np = _normVfPath(p);
-            const itemType = (raw && raw.type) ? raw.type : (lookup ? lookup.get(np) : guessType(p));
-            if (itemType && !accept.has(itemType)) { rejected++; continue; }
+            const itemType = (raw && raw.type) || (lookup && lookup.get(np)) || guessType(p);
+            if (!itemType || !accept.has(itemType)) { rejected++; continue; }
             if (!normBucketSet.has(np)) {
                 bucket.push(p);
                 normBucketSet.add(np);

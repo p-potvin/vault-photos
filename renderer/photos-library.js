@@ -444,6 +444,11 @@
         };
         S.items = all.map(i => ({ ...i, taken: fileDate(i.mtime), taken_from: 'file' }))
             .sort((a, b) => (a.taken < b.taken ? 1 : -1));
+        const monthBoundary = S.before ? S.before.slice(0, 10) : null;
+        const selectedMonth = monthBoundary
+            ? new Date(Date.parse(`${monthBoundary.slice(0, 7)}-01T00:00:00Z`) - 1).toISOString().slice(0, 7)
+            : null;
+        if (selectedMonth) S.items = S.items.filter(item => item.taken.startsWith(selectedMonth));
         if (S.zoom === 'years' || S.zoom === 'months') {
             const groups = new Map();
             for (const item of S.items) {
@@ -829,23 +834,32 @@
     }
     async function del() {
         const items = selItems();
-        if (!items.length || !api().deleteItem) return;
+        if (!items.length || (!api().deleteItems && !api().deleteItem)) return;
         const ok = window.showConfirmDialog
             ? await window.showConfirmDialog(`Send ${items.length} photo${items.length > 1 ? 's' : ''} to the Recycle Bin?`, 'Delete')
             : confirm(`Send ${items.length} photo(s) to the Recycle Bin?`);
         if (!ok) return;
-        // a few at a time: each one is a vault-raggae ops call (Gemini on #70 asked for parallel; unbounded would
-        // start hundreds of processes for a big selection)
         const gone = new Set();
         const errors = [];
         const warnings = [];
-        for (const item of items) {
-            try {
-                const result = await api().deleteItem(item.path);
-                if (!result.success) throw new Error(result.error || 'Delete failed');
-                gone.add(item.path);
-                if (result.warning) warnings.push(result.warning);
-            } catch (error) { errors.push(error.message); }
+        try {
+            const results = api().deleteItems
+                ? await api().deleteItems(items.map(item => item.path))
+                : await Promise.all(items.map(async item => {
+                    const result = await api().deleteItem(item.path);
+                    return { ...result, path: item.path };
+                }));
+            items.forEach((item, index) => {
+                const result = results.find(entry => entry.path === item.path) || results[index];
+                if (result?.success) {
+                    gone.add(item.path);
+                    if (result.warning) warnings.push(result.warning);
+                } else {
+                    errors.push(result?.error || 'Delete failed');
+                }
+            });
+        } catch (error) {
+            errors.push(error.message);
         }
         S.items = S.items.filter(i => !gone.has(i.path));
         S.sel.clear();

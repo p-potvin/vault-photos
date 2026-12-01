@@ -300,9 +300,15 @@ test('library and people navigation run in the standalone Electron shell', { tim
 
 test('offline library scans local folders and retains date navigation', { timeout: 60000 }, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-offline-'));
+    const nested = path.join(dir, 'nested');
+    fs.mkdirSync(nested);
     const image = path.join(dir, 'offline.png');
+    const nestedImage = path.join(nested, 'nested.png');
     fs.writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir] }));
+    fs.writeFileSync(nestedImage, fs.readFileSync(image));
+    fs.utimesSync(image, new Date('2026-12-10T12:00:00Z'), new Date('2026-12-10T12:00:00Z'));
+    fs.utimesSync(nestedImage, new Date('2026-11-10T12:00:00Z'), new Date('2026-11-10T12:00:00Z'));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir, nested] }));
     const server = http.createServer();
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
@@ -316,10 +322,14 @@ test('offline library scans local folders and retains date navigation', { timeou
         const page = await app.firstWindow();
         await page.waitForSelector('.pl-tile');
         assert.match(await page.locator('#pl-note').textContent(), /offline/i);
+        assert.equal(await page.locator('.pl-tile').count(), 2, 'overlapping roots scan each file once');
         await page.click('[data-zoom="years"]');
-        await page.waitForSelector('.pl-period');
-        await page.click('.pl-period');
-        await page.waitForSelector('.pl-period');
+        await page.waitForSelector('[data-period="2026"]');
+        await page.click('[data-period="2026"]');
+        await page.waitForSelector('[data-period="2026-12"]');
+        await page.click('[data-period="2026-12"]');
+        await page.waitForTimeout(1500);
+        assert.equal(await page.locator('.pl-tile').count(), 1, 'offline month navigation filters the scanned items');
     } finally {
         if (app) await app.close();
         fs.rmSync(dir, { recursive: true, force: true });

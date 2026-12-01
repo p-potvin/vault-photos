@@ -12,6 +12,8 @@ const raggaeOps = require('./src/raggae-ops');
 
 const execFileAsync = promisify(execFile);
 if (process.env.VAULT_PHOTOS_TEST_USER_DATA) app.setPath('userData', process.env.VAULT_PHOTOS_TEST_USER_DATA);
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
 const gateway = new Gateway(process.env.RAGGAE_URL || 'http://127.0.0.1:8750');
 let settingsQueue = Promise.resolve();
 let galleryRootsPromise;
@@ -128,11 +130,18 @@ function registerIpc() {
     });
     ipcMain.handle('folder:scan', async (_event, roots, showAll) => {
         const items = [], errors = [], pending = [...roots];
+        const visited = new Set();
         const extensions = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif', '.avif', '.tiff', '.tif']);
         const excluded = new Set(['crops', 'yolotraining', 'loras_datasets', 'tubelab', '3d reconstruction', '3dgs-rooms-reconstruction', 'catalogs', 'vaultwares-studio-jobs']);
         while (pending.length) {
             const dir = pending.pop();
             try {
+                let canonical;
+                try { canonical = await fs.realpath(dir); }
+                catch (_) { canonical = path.resolve(dir); }
+                const visitKey = process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+                if (visited.has(visitKey)) continue;
+                visited.add(visitKey);
                 for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
                     if (entry.name.startsWith('$') || (entry.name.startsWith('.') && (!showAll || entry.name === '.git'))) continue;
                     const file = path.join(dir, entry.name);
@@ -152,18 +161,38 @@ function registerIpc() {
         return { items, errors };
     });
     ipcMain.handle('file:show', (_event, file) => shell.showItemInFolder(path.resolve(file)));
-    ipcMain.handle('file:delete', async (_event, file) => {
-        const target = path.resolve(file);
+    async function deleteFiles(files) {
+        const targets = files.map(file => path.resolve(file));
         try {
-            const [result] = await raggaeOps.recycle([target]);
-            if (!result) throw new Error('Media operation returned no result');
-            if (!result.ok) throw new Error(result.error || 'Media operation failed');
-            return { success: true };
+            const results = await raggaeOps.recycle(targets);
+            return targets.map((target, index) => {
+                const result = results.find(item => path.resolve(item.path || target) === target) || results[index];
+                return result?.ok
+                    ? { path: target, success: true }
+                    : { path: target, success: false, error: result?.error || 'Media operation failed' };
+            });
         } catch (error) {
             if (!error.unavailable) throw error;
-            await shell.trashItem(target);
-            return { success: true, warning: 'Moved locally; associated files and the catalog may need updating.' };
+            return Promise.all(targets.map(async target => {
+                try {
+                    await shell.trashItem(target);
+                    return { path: target, success: true, warning: 'Moved locally; associated files and the catalog may need updating.' };
+                } catch (localError) {
+                    return { path: target, success: false, error: localError.message };
+                }
+            }));
         }
+    }
+    ipcMain.handle('file:delete', async (_event, file) => {
+        const [result] = await deleteFiles([file]);
+        if (!result.success) throw new Error(result.error);
+        return result;
+    });
+    ipcMain.handle('file:delete-many', async (_event, files) => {
+        if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string')) {
+            throw new Error('Invalid delete batch');
+        }
+        return deleteFiles(files);
     });
     ipcMain.handle('file:save', async (_event, { originalPath, dataUrl }) => {
         const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
@@ -216,16 +245,24 @@ function registerIpc() {
     });
 }
 
-app.whenReady().then(() => {
-    registerIpc();
-    const window = new BrowserWindow({
-        width: 1440, height: 900, minWidth: 620, minHeight: 450,
-        title: 'Vault Photos',
-        icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
-        webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+if (hasSingleInstanceLock) {
+    app.on('second-instance', () => {
+        for (const window of BrowserWindow.getAllWindows()) {
+            if (window.isMinimized()) window.restore();
+            window.focus();
+        }
     });
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    window.webContents.on('will-navigate', event => event.preventDefault());
-    window.loadFile('index.html');
-});
-app.on('window-all-closed', () => app.quit());
+    app.whenReady().then(() => {
+        registerIpc();
+        const window = new BrowserWindow({
+            width: 1440, height: 900, minWidth: 620, minHeight: 450,
+            title: 'Vault Photos',
+            icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
+            webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+        });
+        window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        window.webContents.on('will-navigate', event => event.preventDefault());
+        window.loadFile('index.html');
+    });
+    app.on('window-all-closed', () => app.quit());
+}
