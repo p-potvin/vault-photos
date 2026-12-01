@@ -1,2 +1,28 @@
-# vault-photos
-photos viewer and editor
+# Vault Photos
+
+Windows Electron photo library and editor, migrated from Vault Explorer's Photos section.
+
+## Run
+
+Initialize the theme submodule, install dependencies, and start the app:
+
+```powershell
+git submodule update --init
+npm install
+npm start
+```
+
+Vault Photos connects to vault-raggae at `http://127.0.0.1:8750`. Set `RAGGAE_URL` before launch to use another loopback or tailnet gateway. Identity data and face recognition remain on the gateway; recognition is requested only when the user selects it. The gateway must have the chosen gallery enabled for `/v1/faces/who`.
+
+The gateway defaults its live-recognition gallery list to `celebrities`; an operator must configure `RAGGAE_FACES_GALLERIES` and restart the gateway to enable other galleries such as `amd`. Vault Photos reports gateway errors rather than silently switching galleries.
+
+Choose photo folders in the app. When the gateway is unavailable, the library scans local folders using file dates; People requires the gateway. Settings, albums, favorites, language, and viewer/editor indicator sizes are stored in the application's user-data directory. Delete uses vault-raggae's local media operations when available so related files and the index follow; otherwise it moves only the selected file to the Recycle Bin and warns.
+
+The editor saves a new PNG next to the original. Denoise requires ImageMagick on `PATH`; super-resolution requires the Vault Commander Real-ESRGAN executable and models, or `VW_CLI` pointing to its `cli` directory. Enhancement output is written to the source folder's `.enhanced` directory.
+
+```powershell
+npm test
+npm run dist
+```
+
+The test suite uses a local mock gateway and a temporary Electron profile. The shared Redesign CSS references online fonts, but the app's content-security policy blocks external stylesheets; installed fonts and system fallbacks are used instead.

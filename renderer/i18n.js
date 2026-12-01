@@ -1,0 +1,169 @@
+'use strict';
+
+(() => {
+    const qc = {
+        'Choose photo folder': 'Choisir un dossier de photos', 'Choose photo folders': 'Choisir des dossiers de photos', Navigation: 'Navigation',
+        Library: 'Bibliothèque', People: 'Personnes', 'My Albums': 'Mes albums', Folders: 'Dossiers',
+        Years: 'Années', Months: 'Mois', Days: 'Jours', 'All Photos': 'Toutes les photos',
+        Models: 'Modèles', Gallery: 'Galerie', Celebrities: 'Célébrités', 'Show all': 'Tout afficher',
+        'Search people…': 'Rechercher des personnes…', 'No albums yet': 'Aucun album',
+        'No subfolders': 'Aucun sous-dossier', 'Choose a photo folder in Settings': 'Choisissez un dossier de photos',
+        'Choose photo folders above.': 'Choisissez des dossiers de photos ci-dessus.',
+        'Choose your photo folders in Settings (Photo Albums folder).': 'Choisissez votre dossier de photos.',
+        'New album': 'Nouvel album', 'New album name': 'Nom du nouvel album',
+        'Rename album': 'Renommer l’album', 'Choose cover…': 'Choisir une couverture…',
+        'Reset cover': 'Réinitialiser la couverture', 'Delete album': 'Supprimer l’album',
+        'No photos here.': 'Aucune photo ici.', 'Nobody matches.': 'Aucun résultat.',
+        'People need the catalog (vault-raggae).': 'Les personnes nécessitent le catalogue (vault-raggae).',
+        'People require the gateway.': 'Les personnes nécessitent la passerelle.',
+        'Select a photo to see its details.': 'Sélectionnez une photo pour voir ses détails.',
+        'Nobody recognised.': 'Aucune personne reconnue.', 'Loading…': 'Chargement…',
+        'No indexed matches. Check the gallery index or run recognition.':
+            'Aucune correspondance indexée. Vérifiez l’index de la galerie ou lancez la reconnaissance.',
+        'Loading people…': 'Chargement des personnes…', 'Loading photos…': 'Chargement des photos…',
+        'Loading person’s photos…': 'Chargement des photos de la personne…',
+        'Catalog offline: photos from the folders on disk, by file date; People unavailable.':
+            'Catalogue hors ligne : photos des dossiers locaux, par date de fichier; personnes indisponibles.',
+        'This album is empty. Select photos and use “Add to album”.':
+            'Cet album est vide. Sélectionnez des photos et utilisez « Ajouter à un album ».',
+        'Add to album': 'Ajouter à un album', Favorite: 'Favori', Edit: 'Modifier', Upscale: 'Agrandir',
+        'Info / People': 'Infos / personnes', 'Show in folder': 'Afficher dans le dossier',
+        Delete: 'Supprimer', 'Remove from album': 'Retirer de l’album', Retry: 'Réessayer',
+        '‹ People': '‹ Personnes', '‹ All years': '‹ Toutes les années', 'Rename…': 'Renommer…',
+        Taken: 'Date', Camera: 'Appareil', Lens: 'Objectif', Exposure: 'Exposition',
+        Size: 'Taille', Place: 'Lieu', 'Live Photo': 'Photo animée', Folder: 'Dossier',
+        'Photo editor': 'Éditeur de photos', 'Save copy': 'Enregistrer une copie', Close: 'Fermer',
+        Move: 'Déplacer', Fit: 'Ajuster la vue', Crop: 'Rogner', Rotate: 'Pivoter', Flip: 'Inverser',
+        Brush: 'Pinceau', Arrow: 'Flèche', Text: 'Texte', Adjust: 'Réglages',
+        'Sample color': 'Pipette', Denoise: 'Débruiter',
+        'Font search': 'Rechercher une police', Font: 'Police', 'Sample size': 'Taille de l’échantillon',
+        'Indicator size': 'Taille de l’indicateur', Brightness: 'Luminosité', Contrast: 'Contraste',
+        Saturation: 'Saturation', Blur: 'Flou', Sharpen: 'Netteté', Highlights: 'Hautes lumières',
+        Shadows: 'Ombres', Warmth: 'Chaleur', Grayscale: 'Niveaux de gris', Sepia: 'Sépia',
+        Invert: 'Inverser', Reset: 'Réinitialiser', Zoom: 'Zoom', Cancel: 'Annuler', Confirm: 'Confirmer',
+        'Apply Crop': 'Appliquer le recadrage', 'Drag on the image to select': 'Glissez sur l’image pour sélectionner',
+        'Type text, then Enter': 'Saisissez le texte, puis Entrée',
+        'Zoom In': 'Agrandir', 'Zoom Out': 'Réduire', Slideshow: 'Diaporama', 'Edit Photo': 'Modifier la photo',
+        'AI Core': 'Moteur IA', 'Super-Res': 'Super-résolution',
+        'Choose gallery': 'Choisir une galerie', 'Recognize people': 'Reconnaître les personnes',
+        'Choose a gallery first.': 'Choisissez d’abord une galerie.', 'Recognizing people…': 'Reconnaissance des personnes…',
+        'No people recognized.': 'Aucune personne reconnue.', 'Nothing to undo': 'Rien à annuler',
+        'Selection too small': 'Sélection trop petite', Cropped: 'Photo recadrée',
+        'Text added': 'Texte ajouté', 'Arrow added': 'Flèche ajoutée',
+        'Failed to load image file': 'Impossible de charger le fichier image',
+        'Editing a gateway-converted copy; the original is unchanged.':
+            'Modification d’une copie convertie par la passerelle; l’original reste inchangé.',
+        'No images available to view': 'Aucune image à afficher',
+        'Square tiles': 'Vignettes carrées', River: 'Mosaïque', 'Tile size (Ctrl + wheel)': 'Taille des vignettes (Ctrl + molette)',
+        'Info (I)': 'Infos (I)', 'New album / gallery name:': 'Nom du nouvel album :',
+        'Close (Esc)': 'Fermer (Échap)', 'Previous Image (Left Arrow)': 'Image précédente (flèche gauche)',
+        'Next Image (Right Arrow)': 'Image suivante (flèche droite)',
+        'Zoom In (+)': 'Agrandir (+)', 'Zoom Out (-)': 'Réduire (-)', 'Reset View': 'Réinitialiser la vue',
+        'Toggle Auto Slideshow': 'Activer ou arrêter le diaporama',
+        'Open in Canvas Photo Editor': 'Ouvrir dans l’éditeur de photos',
+        'Recognition gallery': 'Galerie de reconnaissance', 'Brush size': 'Taille du pinceau',
+        'Brush color': 'Couleur du pinceau',
+        'Photo viewer': 'Visionneuse de photos', 'Previous image': 'Image précédente', 'Next image': 'Image suivante',
+        'Photo details': 'Détails de la photo',
+        'Search people': 'Rechercher des personnes', 'Tile size': 'Taille des vignettes', Info: 'Infos',
+        'People unavailable: gateway offline.': 'Personnes indisponibles : passerelle hors ligne.',
+        'Photo details unavailable: gateway offline.': 'Détails de la photo indisponibles : passerelle hors ligne.',
+        'Not this person': 'Ce n’est pas cette personne',
+        'Clear selection (Esc)': 'Effacer la sélection (Échap)',
+        'Open': 'Ouvrir', 'Add to album…': 'Ajouter à un album…', '+ New album…': '+ Nouvel album…',
+        'Failed to load enhanced image file': 'Impossible de charger l’image améliorée',
+        'Some gallery paths are not configured in the gateway; corrections are unavailable.':
+            'Certains chemins de galerie ne sont pas configurés dans la passerelle; les corrections sont indisponibles.',
+        'Slideshow stopped': 'Diaporama arrêté', 'Slideshow started (3.5s per image)': 'Diaporama démarré (3,5 s par image)',
+        'Undone (Ctrl+Z)': 'Annulé (Ctrl+Z)', 'Upscale done': 'Agrandissement terminé',
+        'Also show crops, thumbnails, training sets and renders': 'Afficher aussi les recadrages, miniatures, jeux d’entraînement et rendus',
+    };
+    const textState = new WeakMap();
+    const attributeState = new WeakMap();
+    let locale = 'en';
+
+    function translate(value) {
+        if (locale !== 'qc') return value;
+        const fixed = qc[value];
+        if (fixed) return fixed;
+        const selected = /^(\d+) selected$/.exec(value);
+        if (selected) return `${selected[1]} sélectionné(s)`;
+        const recognized = /^(\d+) people recognized\.$/.exec(value);
+        if (recognized) return `${recognized[1]} personne(s) reconnue(s).`;
+        const shortcut = /^(.+?) \(([^)]+)\)$/.exec(value);
+        if (shortcut && qc[shortcut[1]]) return `${qc[shortcut[1]]} (${shortcut[2]})`;
+        const deleteAlbum = /^Delete album "(.+)"\? Photos remain on disk\.$/.exec(value);
+        if (deleteAlbum) return `Supprimer l’album « ${deleteAlbum[1]} »? Les photos restent sur le disque.`;
+        const deletePhotos = /^Send (\d+) photos? to the Recycle Bin\?$/.exec(value);
+        if (deletePhotos) return `Envoyer ${deletePhotos[1]} photo(s) à la corbeille?`;
+        const renamePerson = /^Rename (.+):$/.exec(value);
+        if (renamePerson) return `Renommer ${renamePerson[1]} :`;
+        const sentTo = /^Sent to KFC: not (.+)$/.exec(value);
+        if (sentTo) return `Envoyé à KFC : pas ${sentTo[1]}`;
+        const prefixes = [
+            ['People unavailable: ', 'Personnes indisponibles : '],
+            ['Photo details unavailable: ', 'Détails de la photo indisponibles : '],
+            ['Recognition failed: ', 'Échec de la reconnaissance : '],
+            ['Could not load photos (', 'Impossible de charger les photos ('],
+            ['Could not load dates (', 'Impossible de charger les dates ('],
+            ['Could not scan folders: ', 'Impossible de parcourir les dossiers : '],
+            ['Gallery mapping unavailable: ', 'Correspondance de galerie indisponible : '],
+            ['People unavailable (', 'Personnes indisponibles ('],
+            ['Could not file it: ', 'Impossible d’envoyer la correction : '],
+            ['Rename failed: ', 'Échec du renommage : '],
+            ['Failed to load image: ', 'Impossible de charger l’image : '],
+            ['Could not load installed fonts: ', 'Impossible de charger les polices installées : '],
+            ['Could not save settings: ', 'Impossible d’enregistrer les paramètres : '],
+            ['Saved copy: ', 'Copie enregistrée : '],
+            ['Save failed: ', 'Échec de l’enregistrement : '],
+        ];
+        for (const [source, target] of prefixes) if (value.startsWith(source)) return target + value.slice(source.length);
+        return value;
+    }
+
+    function skip(element) {
+        if (!element || element.closest('script, style, .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, #font-select')) return true;
+        if (element.id === 'pl-title' && ['person', 'album', 'folder'].includes(window.photosLibraryState?.view)) return true;
+        const side = element.closest('.pl-side__item');
+        return !!side && !['library', 'people'].includes(side.dataset.key);
+    }
+
+    function visit(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            if (skip(node.parentElement) || !node.nodeValue.trim()) return;
+            const previous = textState.get(node);
+            const original = previous && node.nodeValue === previous.rendered ? previous.original : node.nodeValue;
+            const trimmed = original.trim();
+            const rendered = original.replace(trimmed, translate(trimmed));
+            textState.set(node, { original, rendered });
+            if (node.nodeValue !== rendered) node.nodeValue = rendered;
+        } else if (node.nodeType === Node.ELEMENT_NODE && !skip(node)) {
+            for (const name of ['title', 'placeholder', 'aria-label']) {
+                if (!node.hasAttribute(name) || node.classList.contains('pl-tile')) continue;
+                let values = attributeState.get(node);
+                if (!values) { values = {}; attributeState.set(node, values); }
+                const current = node.getAttribute(name);
+                const previous = values[name];
+                const original = previous && current === previous.rendered ? previous.original : current;
+                const rendered = translate(original);
+                values[name] = { original, rendered };
+                if (current !== rendered) node.setAttribute(name, rendered);
+            }
+            node.childNodes.forEach(visit);
+        }
+    }
+
+    window.setLanguage = value => {
+        locale = value === 'qc' ? 'qc' : 'en';
+        document.documentElement.lang = locale === 'qc' ? 'fr-CA' : 'en';
+        document.getElementById('language').textContent = locale === 'qc' ? 'EN' : 'QC';
+        visit(document.body);
+    };
+    window.photoLocale = () => locale === 'qc' ? 'fr-CA' : 'en-CA';
+    document.addEventListener('DOMContentLoaded', () => {
+        new MutationObserver(records => records.forEach(record => {
+            if (record.type === 'characterData') visit(record.target);
+            else record.addedNodes.forEach(visit);
+        })).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+})();
