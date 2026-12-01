@@ -1,0 +1,231 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { randomUUID } = require('node:crypto');
+const os = require('node:os');
+const { Gateway, GatewayError } = require('./src/gateway');
+const raggaeOps = require('./src/raggae-ops');
+
+const execFileAsync = promisify(execFile);
+if (process.env.VAULT_PHOTOS_TEST_USER_DATA) app.setPath('userData', process.env.VAULT_PHOTOS_TEST_USER_DATA);
+const gateway = new Gateway(process.env.RAGGAE_URL || 'http://127.0.0.1:8750');
+let settingsQueue = Promise.resolve();
+let galleryRootsPromise;
+
+function galleryRoots() {
+    if (!galleryRootsPromise) {
+        galleryRootsPromise = gateway.galleryRoots().then(data => {
+            const names = { GALLERY_AMD: 'amd', GALLERY_MAIN: 'gallery', GALLERY_CELEBRITIES: 'celebrities', GALLERY_MINIVILLE: 'miniville' };
+            const roots = {};
+            for (const row of data.items || []) {
+                if (names[row.name] && row.value) roots[path.win32.normalize(row.value).toLowerCase()] = names[row.name];
+            }
+            return roots;
+        }).catch(error => {
+            galleryRootsPromise = null;
+            throw error;
+        });
+    }
+    return galleryRootsPromise;
+}
+
+async function loadSettings() {
+    try {
+        return JSON.parse(await fs.readFile(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT') return {};
+        throw error;
+    }
+}
+
+function saveSettings(settings) {
+    const operation = settingsQueue.then(async () => {
+        const file = path.join(app.getPath('userData'), 'settings.json');
+        const temp = `${file}.tmp`;
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(temp, JSON.stringify(settings, null, 2), 'utf8');
+        await fs.rename(temp, file);
+        return true;
+    });
+    settingsQueue = operation.catch(error => console.error('Settings save failed:', error));
+    return operation;
+}
+
+function photoGet(route, params) {
+    if (route === '/v1/photos/library') return gateway.library(params);
+    if (route === '/v1/photos/timeline') return gateway.timeline(params);
+    if (route === '/v1/identities') return gateway.identities(params.gallery, params);
+    if (route === '/v1/media/by-path') return gateway.mediaByPath(params.path);
+    let match = /^\/v1\/photos\/person\/([a-z]+)\/(\d+)$/.exec(route);
+    if (match) return gateway.personPhotos(match[1], Number(match[2]), params);
+    match = /^\/v1\/photos\/([0-9A-HJKMNP-TV-Z]{26})$/.exec(route);
+    if (match) return gateway.photo(match[1]).then(async photo => {
+        if (!photo.people?.length) return photo;
+        try {
+            const roots = await galleryRoots();
+            photo.people = photo.people.map(person => ({
+                ...person, gallery_path: person.gallery,
+                gallery: roots[path.win32.normalize(person.gallery || '').toLowerCase()] || null,
+            }));
+        } catch (error) {
+            if (!(error instanceof GatewayError)) throw error;
+            photo.people = photo.people.map(person => ({ ...person, gallery_path: person.gallery, gallery: null }));
+            photo.gallery_mapping_error = error.message;
+        }
+        return photo;
+    });
+    throw new Error('Unsupported gateway route');
+}
+
+function registerIpc() {
+    ipcMain.handle('settings:get', loadSettings);
+    ipcMain.handle('settings:save', (_event, settings) => saveSettings(settings));
+    ipcMain.handle('gateway:get', async (_event, route, params = {}) => {
+        try { return await photoGet(route, params); }
+        catch (error) {
+            if (error instanceof GatewayError && !error.status) return null;
+            return { error: error.message, status: error.status };
+        }
+    });
+    ipcMain.handle('gateway:request', async (_event, gallery, id, request) => {
+        try { return await gateway.requestIdentity(gallery, id, request); }
+        catch (error) { return { error: error.message }; }
+    });
+    ipcMain.handle('gateway:recognize', async (_event, gallery, pixels) => {
+        if (!(pixels instanceof Uint8Array) || !pixels.length || pixels.length > 15 * 1024 * 1024) {
+            throw new Error('Recognition image must be between 1 byte and 15 MiB');
+        }
+        return gateway.recognize(gallery, Buffer.from(pixels));
+    });
+    ipcMain.handle('gateway:image', (_event, file) => gateway.image(file));
+    ipcMain.handle('folder:choose', async () => {
+        const result = await dialog.showOpenDialog({ properties: ['openDirectory', 'multiSelections'] });
+        return result.canceled ? null : result.filePaths;
+    });
+    ipcMain.handle('photo:choose', async () => {
+        const result = await dialog.showOpenDialog({
+            properties: ['openFile'],
+            filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'tif', 'tiff'] }],
+        });
+        return result.canceled ? null : result.filePaths[0];
+    });
+    ipcMain.handle('folder:list', async (_event, roots) => {
+        const folders = [];
+        for (const root of roots) {
+            try {
+                for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+                    if (entry.isDirectory() && !entry.name.startsWith('.') && !entry.name.startsWith('$')) {
+                        folders.push({ name: entry.name, path: path.join(root, entry.name) });
+                    }
+                }
+            } catch (error) { console.error(`Cannot list ${root}:`, error); }
+        }
+        return folders.sort((a, b) => a.name.localeCompare(b.name));
+    });
+    ipcMain.handle('folder:scan', async (_event, roots, showAll) => {
+        const items = [], errors = [], pending = [...roots];
+        const extensions = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif', '.avif', '.tiff', '.tif']);
+        const excluded = new Set(['crops', 'yolotraining', 'loras_datasets', 'tubelab', '3d reconstruction', '3dgs-rooms-reconstruction', 'catalogs', 'vaultwares-studio-jobs']);
+        while (pending.length) {
+            const dir = pending.pop();
+            try {
+                for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+                    if (entry.name.startsWith('$') || (entry.name.startsWith('.') && (!showAll || entry.name === '.git'))) continue;
+                    const file = path.join(dir, entry.name);
+                    if (entry.isDirectory()) {
+                        const name = entry.name.toLowerCase();
+                        if (showAll || (!excluded.has(name) && !name.startsWith('comfyui'))) pending.push(file);
+                    }
+                    else if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
+                        try {
+                            const stat = await fs.stat(file);
+                            items.push({ path: file, name: entry.name, type: 'image', mtime: stat.mtimeMs });
+                        } catch (error) { errors.push(`${file}: ${error.message}`); }
+                    }
+                }
+            } catch (error) { errors.push(`${dir}: ${error.message}`); }
+        }
+        return { items, errors };
+    });
+    ipcMain.handle('file:show', (_event, file) => shell.showItemInFolder(path.resolve(file)));
+    ipcMain.handle('file:delete', async (_event, file) => {
+        const target = path.resolve(file);
+        try {
+            const [result] = await raggaeOps.recycle([target]);
+            if (!result) throw new Error('Media operation returned no result');
+            if (!result.ok) throw new Error(result.error || 'Media operation failed');
+            return { success: true };
+        } catch (error) {
+            if (!error.unavailable) throw error;
+            await shell.trashItem(target);
+            return { success: true, warning: 'Moved locally; associated files and the catalog may need updating.' };
+        }
+    });
+    ipcMain.handle('file:save', async (_event, { originalPath, dataUrl }) => {
+        const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
+        if (!match || !path.isAbsolute(originalPath || '')) throw new Error('Invalid image or path');
+        const dir = path.dirname(originalPath);
+        const base = path.basename(originalPath, path.extname(originalPath));
+        for (let n = 1; n < 10000; n++) {
+            const outputPath = path.join(dir, `${base}_edited${n === 1 ? '' : `_${n}`}.png`);
+            try {
+                await fs.writeFile(outputPath, Buffer.from(match[1], 'base64'), { flag: 'wx' });
+                return { success: true, outputPath };
+            } catch (error) { if (error.code !== 'EEXIST') throw error; }
+        }
+        throw new Error('No available output name');
+    });
+    ipcMain.handle('image:enhance', async (_event, file, operation) => {
+        try {
+            if (!path.isAbsolute(file || '') || !['upscale', 'denoise'].includes(operation)) throw new Error('Invalid enhancement request');
+            await fs.access(file);
+            const dir = path.join(path.dirname(file), '.enhanced');
+            await fs.mkdir(dir, { recursive: true });
+            const output = path.join(dir, `${randomUUID()}.png`);
+            if (operation === 'denoise') {
+                await execFileAsync('magick', [file, '-statistic', 'Median', '3', output], { windowsHide: true, timeout: 120000 });
+            } else {
+                const cli = process.env.VW_CLI || path.join(os.homedir(), 'Desktop', 'Github Repos', 'vault-commander', 'cli');
+                const tool = path.join(cli, 'utils', 'realesrgan-ncnn-vulkan.exe');
+                const models = path.join(cli, 'utils', 'models', 'upscalers');
+                const names = await fs.readdir(models);
+                const model = names.includes('realesrgan-x4plus.param') && names.includes('realesrgan-x4plus.bin')
+                    ? 'realesrgan-x4plus'
+                    : names.filter(name => name.endsWith('.param')).map(name => name.slice(0, -6))
+                        .find(name => names.includes(`${name}.bin`));
+                if (!model) throw new Error('No Real-ESRGAN model found');
+                await execFileAsync(tool, ['-i', file, '-o', output, '-n', model, '-g', '0', '-m', models], { windowsHide: true, timeout: 120000 });
+            }
+            const stat = await fs.stat(output);
+            if (!stat.size) throw new Error('Enhancement produced an empty image');
+            return { success: true, path: output };
+        } catch (error) {
+            return { success: false, error: error.message };
+        }
+    });
+    ipcMain.handle('fonts:list', async () => {
+        const script = 'Add-Type -AssemblyName System.Drawing; [System.Drawing.FontFamily]::Families | ForEach-Object { $_.Name } | ConvertTo-Json -Compress';
+        const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+            { windowsHide: true, maxBuffer: 1024 * 1024 });
+        const names = JSON.parse(stdout);
+        return Array.isArray(names) ? names : [names];
+    });
+}
+
+app.whenReady().then(() => {
+    registerIpc();
+    const window = new BrowserWindow({
+        width: 1440, height: 900, minWidth: 620, minHeight: 450,
+        title: 'Vault Photos',
+        icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
+        webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('will-navigate', event => event.preventDefault());
+    window.loadFile('index.html');
+});
+app.on('window-all-closed', () => app.quit());

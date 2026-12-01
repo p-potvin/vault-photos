@@ -1,0 +1,327 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const zlib = require('node:zlib');
+const { _electron } = require('playwright');
+const AxeBuilder = require('@axe-core/playwright').default;
+
+async function assertAccessible(page) {
+    const report = await new AxeBuilder({ page }).setLegacyMode().withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    assert.deepEqual(report.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => node.target) })), []);
+}
+
+function fixturePng() {
+    function chunk(type, payload) {
+        const name = Buffer.from(type);
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(payload.length);
+        let crc = 0xffffffff;
+        for (const byte of Buffer.concat([name, payload])) {
+            crc ^= byte;
+            for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+        const checksum = Buffer.alloc(4);
+        checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
+        return Buffer.concat([length, name, payload, checksum]);
+    }
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(3, 0); header.writeUInt32BE(3, 4);
+    header[8] = 8; header[9] = 6;
+    const row = Buffer.from([0, 0, 0, 0, 255, 255, 30, 60, 255, 255, 255, 255, 255]);
+    const center = Buffer.from([0, 20, 50, 80, 255, 180, 140, 80, 255, 0, 0, 0, 255]);
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+        chunk('IDAT', zlib.deflateSync(Buffer.concat([row, center, row]))), chunk('IEND', Buffer.alloc(0))]);
+}
+
+function launchOptions() {
+    return process.env.VAULT_PHOTOS_PACKAGED
+        ? { executablePath: process.env.VAULT_PHOTOS_PACKAGED }
+        : { args: ['.'], cwd: path.join(__dirname, '..') };
+}
+
+test('library and people navigation run in the standalone Electron shell', { timeout: 60000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-test-'));
+    const id = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const image = path.join(dir, 'test.png');
+    const unsupported = path.join(dir, 'unsupported.tiff');
+    const png = fixturePng();
+    fs.writeFileSync(image, png);
+    fs.writeFileSync(unsupported, 'not a supported image');
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir] }));
+    const photo = { vw_id: id, path: image, taken: '2026-01-01T10:00:00', width: 3, height: 3 };
+    const calls = [];
+    let conversions = 0;
+    let failRecognition = false;
+    let photoDetailUnavailable = false;
+    let recognitionBody;
+    let sawSlow;
+    const slowRequest = new Promise(resolve => { sawSlow = resolve; });
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        calls.push(`${req.method} ${url.pathname}`);
+        if (url.pathname === '/v1/img') {
+            if (!url.searchParams.has('w') && url.searchParams.get('path') === unsupported) conversions++;
+            res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return;
+        }
+        let body;
+        if (url.pathname === '/v1/photos/library') body = { items: [photo, { ...photo, path: unsupported }], next: null };
+        else if (url.pathname === '/v1/identities') {
+            body = { items: [{ id: 1, name: url.searchParams.get('gallery') === 'gallery' ? 'Other person' : 'Test person', sample_count: 1 }], count: 1 };
+            if (url.searchParams.get('q') === 'slow') {
+                sawSlow();
+                setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); }, 700);
+                return;
+            }
+        }
+        else if (url.pathname === '/v1/photos/person/amd/1') body = { items: [{ ...photo, bbox: '[0,0,1,1]', crop_id: 1 }], total: 1 };
+        else if (url.pathname === `/v1/photos/${id}`) {
+            if (photoDetailUnavailable) { res.writeHead(404, { 'content-type': 'application/json' }); res.end(JSON.stringify({ detail: 'date not indexed' })); return; }
+            body = { ...photo, people: [{ gallery: 'F:\\amd', identity_id: 1, crop_id: 1, name: 'Test person', bbox: [0, 0, 1, 1] }] };
+        }
+        else if (url.pathname === '/v1/settings') body = { items: [{ name: 'GALLERY_AMD', value: 'F:\\amd' }] };
+        else if (url.pathname === '/v1/media/by-path') body = { vw_id: id, identities: [{ name: 'Test person', crops: 1 }] };
+        else if (url.pathname === '/v1/identities/amd/1/requests') body = { ok: true };
+        else if (url.pathname === '/v1/faces/who') {
+            if (failRecognition) { res.writeHead(503, { 'content-type': 'application/json' }); res.end(JSON.stringify({ detail: 'unavailable' })); return; }
+            const chunks = [];
+            req.on('data', chunk => chunks.push(chunk));
+            req.on('end', () => {
+                recognitionBody = Buffer.concat(chunks);
+                res.writeHead(200, { 'content-type': 'application/json' });
+                res.end(JSON.stringify({ faces: [{ bbox: [0, 0, 1, 1], best: { match: true, identity: 'Test person' } }] }));
+            });
+            return;
+        }
+        else { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(body));
+    });
+
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    let app;
+    try {
+        app = await _electron.launch({
+            ...launchOptions(),
+            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${server.address().port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
+        });
+
+        const page = await app.firstWindow();
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const errors = [];
+        const startupConsole = [];
+        const startupRequests = [];
+        page.on('pageerror', error => errors.push(error.message));
+        page.on('console', message => { if (message.type() === 'error') startupConsole.push(message.text()); });
+        page.on('requestfailed', request => startupRequests.push(request.url()));
+        await page.reload();
+        await page.waitForSelector('.pl-tile.is-loaded');
+        assert.deepEqual(startupConsole.filter(message => !message.includes('fonts.googleapis.com')), []);
+        assert.deepEqual(startupRequests.filter(url => !url.includes('fonts.googleapis.com')), []);
+        await assertAccessible(page);
+        await page.locator('.pl-tile').first().focus();
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await page.locator('.pl-tile').nth(1).evaluate(element => document.activeElement === element), true);
+        if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-library.png') });
+        await page.click('[data-key="people"]');
+        await page.waitForSelector('.pl-person');
+        await page.fill('#pl-search', 'slow');
+        await slowRequest;
+        await page.selectOption('#pl-gallery', 'gallery');
+        await page.fill('#pl-search', '');
+        await page.waitForFunction(() => document.querySelector('.pl-person__name')?.textContent === 'Other person');
+        await page.waitForTimeout(800);
+        assert.equal(await page.locator('.pl-person__name').first().textContent(), 'Other person');
+        await page.selectOption('#pl-gallery', 'amd');
+        await page.waitForFunction(() => document.querySelector('.pl-person__name')?.textContent === 'Test person');
+        await page.click('.pl-person');
+        await page.waitForSelector('.pl-tile');
+        assert.equal(await page.locator('#pl-title').textContent(), 'Test person');
+        await page.locator('.pl-tile').click();
+        photoDetailUnavailable = true;
+        await page.click('#pl-info-btn');
+        await page.waitForFunction(() => document.getElementById('pl-info-content').textContent.includes('date not indexed'));
+        assert.match(await page.locator('#pl-info-content').textContent(), /Test person/);
+        photoDetailUnavailable = false;
+        await page.getByRole('button', { name: 'Retry' }).click();
+        await page.waitForSelector('#pl-info [data-g="amd"]');
+        await page.click('#pl-info [data-g="amd"]');
+        await page.waitForFunction(() => document.getElementById('app-status').textContent.includes('Sent to'));
+        assert.ok(calls.includes('POST /v1/identities/amd/1/requests'));
+        await page.click('#pl-info-btn');
+        await page.locator('.pl-tile').dblclick();
+        await page.waitForSelector('#image-viewer-modal.active');
+        await page.waitForFunction(() => document.getElementById('iv-img-element').naturalWidth > 0);
+        await page.waitForFunction(() => {
+            const image = document.getElementById('iv-img-element').getBoundingClientRect();
+            const viewport = document.querySelector('.iv-main-container').getBoundingClientRect();
+            return Math.abs(image.left + image.width / 6 - (viewport.left + viewport.width / 2)) < 2 &&
+                Math.abs(image.top + image.height / 6 - (viewport.top + viewport.height / 2)) < 2;
+        });
+        await assertAccessible(page);
+        await page.click('#iv-recognize');
+        await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent.includes('recognized'));
+        assert.deepEqual([...recognitionBody.subarray(0, 2)], [0xff, 0xd8]);
+        await page.locator('#iv-indicator-size').evaluate(element => { element.value = 24; element.dispatchEvent(new Event('input')); });
+        failRecognition = true;
+        await page.click('#iv-recognize');
+        await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent.includes('Retry'));
+        failRecognition = false;
+        await page.click('#iv-recognize');
+        await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent.includes('recognized'));
+        const viewerScale = await page.locator('#iv-img-wrapper').evaluate(element => getComputedStyle(element).transform);
+        assert.notEqual(viewerScale, 'none');
+        const anchorBefore = await page.locator('#iv-img-wrapper').evaluate(element => {
+            const viewport = element.parentElement.getBoundingClientRect();
+            const rect = element.getBoundingClientRect();
+            const x = viewport.left + viewport.width / 2 + 10;
+            const y = viewport.top + viewport.height / 2 + 10;
+            return { x, y, imageX: (x - rect.left) / rect.width, imageY: (y - rect.top) / rect.height };
+        });
+        await page.locator('.iv-main-container').evaluate((element, point) => {
+            element.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, clientX: point.x, clientY: point.y, bubbles: true, cancelable: true }));
+        }, anchorBefore);
+        await page.waitForTimeout(20);
+        const anchorAfter = await page.locator('#iv-img-wrapper').evaluate((element, point) => {
+            const rect = element.getBoundingClientRect();
+            return { imageX: (point.x - rect.left) / rect.width, imageY: (point.y - rect.top) / rect.height };
+        }, anchorBefore);
+        assert.ok(Math.abs(anchorBefore.imageX - anchorAfter.imageX) < 0.01);
+        assert.ok(Math.abs(anchorBefore.imageY - anchorAfter.imageY) < 0.01);
+        await page.click('#iv-btn-open-editor');
+        await page.waitForFunction(() => document.getElementById('photo-editor-modal').style.display === 'flex');
+        await page.waitForFunction(() => document.getElementById('photo-editor-canvas').width === 3);
+        await page.waitForFunction(() => {
+            const canvas = document.getElementById('photo-editor-canvas');
+            const image = canvas.getBoundingClientRect();
+            const viewport = canvas.parentElement.getBoundingClientRect();
+            return Math.abs(image.left + image.width / 6 - (viewport.left + viewport.width / 2)) < 2 &&
+                Math.abs(image.top + image.height / 6 - (viewport.top + viewport.height / 2)) < 2;
+        });
+        await assertAccessible(page);
+        await page.waitForFunction(() => document.getElementById('font-select').options.length > 1, null, { timeout: 15000 });
+        const installedFont = await page.locator('#font-select option').nth(1).getAttribute('value');
+        await page.fill('#font-search', installedFont);
+        await page.selectOption('#font-select', installedFont);
+        if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-editor.png') });
+        await page.click('[data-tool="adjust"]');
+        const pixels = () => page.locator('#photo-editor-canvas').evaluate(canvas => [...canvas.getContext('2d').getImageData(0, 0, 3, 3).data]);
+        const before = await pixels();
+        await page.locator('#pe-brightness').evaluate(element => { element.value = 0.5; element.dispatchEvent(new Event('input')); });
+        const after = await pixels();
+        assert.notDeepEqual(after, before);
+        for (const [effect, value] of [['exposure', 1], ['blur', 2], ['sharpen', 1], ['highlights', .5], ['shadows', .5], ['warmth', .5]]) {
+            const baseline = await pixels();
+            await page.locator(`#pe-${effect}`).evaluate((element, v) => { element.value = v; element.dispatchEvent(new Event('input')); }, value);
+            assert.notDeepEqual(await pixels(), baseline, `${effect} changes the photo`);
+            await page.locator(`#pe-${effect}`).evaluate(element => { element.value = 0; element.dispatchEvent(new Event('input')); });
+        }
+        await page.locator('#pe-exposure').evaluate(element => { element.value = 1; element.dispatchEvent(new Event('input')); });
+        await page.locator('#photo-editor-zoom').evaluate(element => { element.value = 50; element.dispatchEvent(new Event('input')); });
+        assert.equal(await page.locator('#photo-editor-zoom-val').textContent(), '5000%');
+        await page.locator('#photo-editor-zoom').evaluate(element => { element.value = 100; element.dispatchEvent(new Event('input')); });
+        assert.equal(await page.locator('#photo-editor-zoom-val').textContent(), '10000%');
+        await page.locator('#editor-indicator-size').evaluate(element => { element.value = 32; element.dispatchEvent(new Event('input')); });
+        await page.waitForTimeout(100);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).editorIndicatorSize, 32);
+        await page.click('#photo-editor-save');
+        await page.waitForFunction(() => document.getElementById('app-status').textContent.startsWith('Saved copy:'));
+        assert.ok(fs.existsSync(path.join(dir, 'test_edited.png')));
+        await page.click('#photo-editor-close');
+        await page.click('#pl-back-people');
+        await page.waitForSelector('.pl-person');
+        await page.click('#language');
+        await page.waitForFunction(() => document.documentElement.lang === 'fr-CA');
+        await page.waitForFunction(() => document.querySelector('[data-key="library"] .pl-side__name').textContent === 'Bibliothèque');
+        await assertAccessible(page);
+        if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-qc.png') });
+        await page.setViewportSize({ width: 800, height: 700 });
+        await page.click('#navigation-drawer');
+        assert.equal(await page.locator('#navigation-drawer').getAttribute('aria-expanded'), 'true');
+        await page.click('[data-key="library"]');
+        await page.waitForSelector('.pl-tile');
+        assert.equal(await page.locator('#navigation-drawer').getAttribute('aria-expanded'), 'false');
+        await page.locator('.pl-tile').nth(1).dblclick();
+        await page.waitForFunction(() => document.getElementById('iv-img-element').src.startsWith('data:image/'));
+        assert.equal(conversions, 1);
+        await page.click('#iv-btn-close');
+        await page.locator('.pl-tile').first().click();
+        await page.click('#navigation-drawer');
+        await page.click('#pl-new-album');
+        await page.locator('dialog input').fill('Test album');
+        await page.locator('dialog input').press('Enter');
+        await page.waitForSelector('.pl-side__item[data-key^="album:"]');
+        await page.locator('.pl-side__item[data-key^="album:"]').click();
+        await page.waitForSelector('.pl-tile');
+        assert.equal(await page.locator('.pl-tile').count(), 1);
+        await page.locator('.pl-tile').click();
+        photoDetailUnavailable = true;
+        await page.click('#pl-info-btn');
+        await page.waitForFunction(() => document.getElementById('pl-info-content').textContent.includes('date not indexed'));
+        assert.match(await page.locator('#pl-info-content').textContent(), /Test person/);
+        photoDetailUnavailable = false;
+        await page.locator('#pl-info-content button').last().click();
+        await page.waitForSelector('#pl-info [data-g="amd"]');
+        assert.match((await page.locator('#pl-info-content').innerText()).toLowerCase(), /janvier/);
+        await assertAccessible(page);
+        assert.ok(calls.includes('GET /v1/media/by-path'));
+        assert.deepEqual(errors, []);
+        await app.close();
+        app = await _electron.launch({
+            ...launchOptions(),
+            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${server.address().port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
+        });
+        const reopened = await app.firstWindow();
+        await reopened.waitForSelector('.pl-tile');
+        await reopened.locator('.pl-tile').first().dblclick();
+        await reopened.waitForSelector('#image-viewer-modal.active');
+        await reopened.waitForFunction(() => document.getElementById('iv-stats-lbl').textContent.includes('Dimensions'));
+        await reopened.waitForFunction(() => {
+            const image = document.getElementById('iv-img-element').getBoundingClientRect();
+            const viewport = document.querySelector('.iv-main-container').getBoundingClientRect();
+            return Math.abs(image.left + image.width / 6 - (viewport.left + viewport.width / 2)) < 2;
+        });
+        assert.equal(await reopened.locator('#iv-indicator-size').inputValue(), '24');
+        await reopened.click('#iv-btn-open-editor');
+        assert.equal(await reopened.locator('#editor-indicator-size').inputValue(), '32');
+        await reopened.waitForFunction(() => document.getElementById('photo-editor-canvas').width === 3);
+        await assertAccessible(reopened);
+        if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await reopened.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-editor-qc.png') });
+    } finally {
+        if (app) await app.close();
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('offline library scans local folders and retains date navigation', { timeout: 60000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-offline-'));
+    const image = path.join(dir, 'offline.png');
+    fs.writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir] }));
+    const server = http.createServer();
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    await new Promise(resolve => server.close(resolve));
+    let app;
+    try {
+        app = await _electron.launch({
+            ...launchOptions(),
+            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
+        });
+        const page = await app.firstWindow();
+        await page.waitForSelector('.pl-tile');
+        assert.match(await page.locator('#pl-note').textContent(), /offline/i);
+        await page.click('[data-zoom="years"]');
+        await page.waitForSelector('.pl-period');
+        await page.click('.pl-period');
+        await page.waitForSelector('.pl-period');
+    } finally {
+        if (app) await app.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: http: https:; media-src 'self' file:; object-src 'none'; base-uri 'none'">
+  <title>Vault Photos</title>
+  <link rel="stylesheet" href="renderer/app.css">
+  <script defer src="renderer/i18n.js"></script>
+  <script defer src="renderer/bootstrap.js"></script>
+  <script defer src="src/framing.js"></script>
+  <script defer src="renderer/virtual-folders.js"></script>
+  <script defer src="renderer/photos-library.js"></script>
+  <script defer src="renderer/image-viewer.js"></script>
+  <script defer src="renderer/photo-editor.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <strong>Vault Photos</strong>
+    <button id="navigation-drawer" aria-controls="pl-side" aria-expanded="false">Navigation</button>
+    <button id="choose-folder">Choose photo folders</button>
+    <button id="language">QC</button>
+    <span id="app-status" role="status" aria-live="polite"></span>
+  </header>
+  <main id="albums-container"></main>
+  <div id="photo-editor-modal" class="editor-modal" role="dialog" aria-modal="true" aria-label="Photo editor">
+    <header class="editor-header"><h3>Photo editor</h3><button id="photo-editor-save">Save copy</button><button id="photo-editor-close">Close</button></header>
+    <div class="editor-workspace">
+      <nav class="editor-tools" aria-label="Editor tools">
+        <button class="photo-tool" data-tool="move">Move</button>
+        <button class="photo-tool" data-tool="fit-screen">Fit</button>
+        <button class="photo-tool" data-tool="crop">Crop</button>
+        <button class="photo-tool" data-tool="rotate">Rotate</button>
+        <button class="photo-tool" data-tool="flip">Flip</button>
+        <button class="photo-tool" data-tool="draw">Brush</button>
+        <button class="photo-tool" data-tool="markup">Arrow</button>
+        <button class="photo-tool" data-tool="text">Text</button>
+        <button class="photo-tool" data-tool="sample">Sample color</button>
+        <button class="photo-tool" data-tool="adjust">Adjust</button>
+        <button id="pe-btn-ai-upscale" class="photo-tool pe-ai-action-btn" data-tool="ai-upscale">Upscale</button>
+        <button id="pe-btn-ai-denoise" class="photo-tool pe-ai-action-btn" data-tool="ai-denoise">Denoise</button>
+      </nav>
+      <section class="editor-main">
+        <div class="editor-viewport"><canvas id="photo-editor-canvas"></canvas></div>
+        <div id="photo-editor-tool-options"></div>
+        <div class="editor-options">
+          <label>Font search <input id="font-search" type="search"></label>
+          <label>Font <select id="font-select"><option value="sans-serif">Sans-serif</option></select></label>
+          <label>Sample size <input id="sample-size" type="range" min="1" max="25" step="2" value="1"></label>
+          <label>Indicator size <input id="editor-indicator-size" type="range" min="4" max="64" value="16"></label>
+        </div>
+        <div id="photo-editor-adjustments" style="display:none">
+          <label>Brightness <input id="pe-brightness" type="range" min="0.5" max="1.5" step="0.05" value="1"></label>
+          <label>Contrast <input id="pe-contrast" type="range" min="0.5" max="1.5" step="0.05" value="1"></label>
+          <label>Saturation <input id="pe-saturate" type="range" min="0" max="2" step="0.05" value="1"></label>
+          <label>Exposure <input id="pe-exposure" type="range" min="-2" max="2" step="0.1" value="0"></label>
+          <label>Blur <input id="pe-blur" type="range" min="0" max="10" step="0.5" value="0"></label>
+          <label>Sharpen <input id="pe-sharpen" type="range" min="0" max="2" step="0.1" value="0"></label>
+          <label>Highlights <input id="pe-highlights" type="range" min="-1" max="1" step="0.05" value="0"></label>
+          <label>Shadows <input id="pe-shadows" type="range" min="-1" max="1" step="0.05" value="0"></label>
+          <label>Warmth <input id="pe-warmth" type="range" min="-1" max="1" step="0.05" value="0"></label>
+          <button id="pe-grayscale" class="pe-filter-btn">Grayscale</button>
+          <button id="pe-sepia" class="pe-filter-btn">Sepia</button>
+          <button id="pe-invert" class="pe-filter-btn">Invert</button>
+          <button id="pe-reset">Reset</button>
+        </div>
+        <div class="editor-zoom"><label>Zoom <input id="photo-editor-zoom" type="range" min="0.001" max="100" step="0.001" value="1"></label><span id="photo-editor-zoom-val">100%</span></div>
+        <div id="photo-editor-filmstrip"></div>
+      </section>
+    </div>
+  </div>
+</body>
+</html>
