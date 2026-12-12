@@ -36,5 +36,4 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Ideas
 
-- From vault-explorer's old roadmap: an editing view with the picture in the middle and the neighbouring pictures
-  on each side for quick switching and batch edits.
+- From vault-explorer's old roadmap: batch edits across the editor's filmstrip (the filmstrip itself exists).
