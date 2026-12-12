@@ -18,7 +18,7 @@ The gateway defaults its live-recognition gallery list to `celebrities`; an oper
 
 Choose photo folders in the app. When the gateway is unavailable, the library scans local folders using file dates; People requires the gateway. Settings, albums, favorites, language, and viewer/editor indicator sizes are stored in the application's user-data directory. Delete uses vault-raggae's local media operations when available so related files and the index follow; otherwise it moves only the selected file to the Recycle Bin and warns.
 
-The editor saves a new PNG next to the original. Denoise requires ImageMagick on `PATH`; super-resolution requires the Vault Commander Real-ESRGAN executable and models, or `VW_CLI` pointing to its `cli` directory. Enhancement output is written to the source folder's `.enhanced` directory.
+The editor saves a new PNG next to the original. Denoise and edge detection require ImageMagick on `PATH`; super-resolution requires the Vault Commander Real-ESRGAN executable and models, or `VW_CLI` pointing to its `cli` directory. Enhancement output is written to the source folder's `.enhanced` directory.
 
 ```powershell
 npm test
