@@ -215,10 +215,11 @@ function registerIpc() {
             const dir = path.join(path.dirname(file), '.enhanced');
             await fs.mkdir(dir, { recursive: true });
             const output = path.join(dir, `${randomUUID()}.png`);
+            // `[0]` reads only the first frame, so an animated GIF yields one PNG instead of output-0.png, output-1.png, ...
             if (operation === 'denoise') {
-                await execFileAsync('magick', [file, '-statistic', 'Median', '3', output], { windowsHide: true, timeout: 120000 });
+                await execFileAsync('magick', [`${file}[0]`, '-statistic', 'Median', '3', output], { windowsHide: true, timeout: 120000 });
             } else if (operation === 'edge') {
-                await execFileAsync('magick', [file, '-edge', '1', output], { windowsHide: true, timeout: 120000 });
+                await execFileAsync('magick', [`${file}[0]`, '-edge', '1', output], { windowsHide: true, timeout: 120000 });
             } else {
                 const cli = process.env.VW_CLI || path.join(os.homedir(), 'Desktop', 'Github Repos', 'vault-commander', 'cli');
                 const tool = path.join(cli, 'utils', 'realesrgan-ncnn-vulkan.exe');
