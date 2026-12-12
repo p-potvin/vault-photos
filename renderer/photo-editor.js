@@ -158,8 +158,8 @@
         if (co) co.value = 1;
         if (s) s.value = 1;
         document.querySelectorAll('.pe-filter-btn').forEach(btn => {
-            btn.style.background = 'transparent';
-            btn.style.color = 'var(--vault-text)';
+            btn.classList.remove('is-on');
+            btn.setAttribute('aria-pressed', 'false');
         });
     }
 
@@ -183,7 +183,6 @@
             const badge = document.createElement('span');
             badge.className = 'ai-applied-badge';
             badge.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l4 4L19 6"/></svg>';
-            badge.style.cssText = 'position: absolute; top: -4px; right: -4px; background: var(--vault-signal-online, #6BE675); color: #0b0813; font-size: 9px; font-weight: 900; width: 14px; height: 14px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0,0,0,0.6);';
             btn.appendChild(badge);
         }
     }
@@ -265,7 +264,6 @@
         if (!host) {
             host = document.createElement('div');
             host.id = 'photo-editor-tool-options';
-            host.style.cssText = 'display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 10px; color: var(--vault-slate);';
             const adjustments = el('photo-editor-adjustments');
             if (adjustments && adjustments.parentElement) {
                 adjustments.parentElement.insertBefore(host, adjustments);
@@ -366,7 +364,6 @@
         size.type = 'range';
         size.min = 1; size.max = 40; size.value = brushSize;
         size.setAttribute('aria-label', 'Brush size');
-        size.style.cssText = 'width: 80px; accent-color: var(--vault-accent);';
         size.addEventListener('input', (e) => { brushSize = parseInt(e.target.value, 10); });
         host.appendChild(hint); host.appendChild(color); host.appendChild(size);
     }
@@ -601,7 +598,7 @@
             leftBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>';
             leftBtn.title = `Previous (${startIdx} more)`;
             leftBtn.setAttribute('aria-label', leftBtn.title);
-            leftBtn.style.cssText = 'background: rgba(255,255,255,0.1); border: 1px solid var(--vault-border); color: #fff; width: 28px; height: 60px; border-radius: 4px; cursor: pointer; font-size: 18px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
+            leftBtn.className = 'editor-filmstrip-nav';
             leftBtn.addEventListener('click', () => {
                 currentPhotoIndex = Math.max(0, currentPhotoIndex - FILMSTRIP_WINDOW_SIZE);
                 loadPhoto(currentPhotos[currentPhotoIndex]);
@@ -617,7 +614,6 @@
             thumb.src = p.thumbnail ? window.sanitizePath(p.thumbnail) : window.sanitizePath(p.path);
             thumb.loading = 'lazy';
             thumb.alt = '';
-            thumb.style.cssText = 'width: 60px; height: 60px; object-fit: cover; border-radius: 4px;';
             button.className = 'editor-filmstrip-item';
             button.setAttribute('aria-label', p.name || 'Photo');
             button.setAttribute('aria-pressed', String(idx === currentPhotoIndex));
@@ -639,7 +635,7 @@
             rightBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>';
             rightBtn.title = `Next (${total - endIdx} more)`;
             rightBtn.setAttribute('aria-label', rightBtn.title);
-            rightBtn.style.cssText = 'background: rgba(255,255,255,0.1); border: 1px solid var(--vault-border); color: #fff; width: 28px; height: 60px; border-radius: 4px; cursor: pointer; font-size: 18px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
+            rightBtn.className = 'editor-filmstrip-nav';
             rightBtn.addEventListener('click', () => {
                 currentPhotoIndex = Math.min(total - 1, currentPhotoIndex + FILMSTRIP_WINDOW_SIZE);
                 loadPhoto(currentPhotos[currentPhotoIndex]);
@@ -763,6 +759,13 @@
             }
             return;
         }
+        if (tool === 'ai-edge') {
+            const item = currentPhotos[currentPhotoIndex];
+            if (item && window.electronAPI?.enhanceImageMagick) {
+                toggleAiAction('ai-edge', window.electronAPI.enhanceImageMagick, [item.path, 'edge'], 'Edge detect');
+            }
+            return;
+        }
         currentTool = tool;
         dragStart = dragCur = null;
         document.querySelectorAll('.photo-tool:not(.pe-ai-action-btn), .photo-tool-bottom').forEach(btn => {
@@ -776,6 +779,10 @@
             const show = tool === 'exposure' || tool === 'adjust' || tool === 'filters';
             panel.style.display = show ? 'flex' : 'none';
         }
+
+        document.querySelectorAll('#photo-editor-modal [data-options]').forEach(group => {
+            group.hidden = !group.dataset.options.split(' ').includes(tool);
+        });
 
         const c = getCanvas();
         if (c) c.style.cursor = { move: 'grab', crop: 'crosshair', draw: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair' }[tool] || 'default';
@@ -931,8 +938,8 @@
         function toggleFilter(btn, key) {
             pushHistory();
             state[key] = state[key] > 0 ? 0 : 1;
-            btn.style.background = state[key] > 0 ? 'var(--vault-accent)' : 'transparent';
-            btn.style.color = state[key] > 0 ? 'var(--vt-primary)' : 'var(--vault-text)';
+            btn.classList.toggle('is-on', state[key] > 0);
+            btn.setAttribute('aria-pressed', String(state[key] > 0));
             renderCanvas();
         }
 

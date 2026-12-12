@@ -286,13 +286,18 @@
     }
 
     // ── Covers (the Music tab's rules) ───────────────────────────────────────
+    function hashOf(text) {
+        let h = 2166136261;
+        for (const ch of text || '') { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+        return h >>> 0;
+    }
     function coverHtml(key, paths, name, withName) {
         const own = (settings().albumCovers || {})[key];
         const pics = own ? [own] : (paths || []).filter(isPhoto);
         const img = (p, px) => `<img src="${esc(thumb(p, px))}" alt="" loading="lazy" draggable="false">`;
         if (!own && pics.length >= 4) return `<span class="pl-cover pl-cover--collage">${pics.slice(0, 4).map(p => img(p, 120)).join('')}</span>`;
         if (pics.length) return `<span class="pl-cover">${img(pics[0], 240)}</span>`;
-        return `<span class="pl-cover pl-cover--abstract">${withName ? `<b>${esc(name)}</b>` : ''}</span>`;
+        return `<span class="pl-cover pl-cover--abstract" style="--cover-hue:${hashOf(name) % 360}">${withName ? `<b>${esc(name)}</b>` : ''}</span>`;
     }
 
     // ── Views ───────────────────────────────────────────────────────────────
@@ -398,7 +403,9 @@
         progress(false);
         if (res === null) { offline(); return; }
         if (res.error) {
-            S.error = `Could not load photos (${res.error}).`;
+            S.error = res.status === 503
+                ? 'The photos\' dates are not read yet in vault-raggae (python -m app.photos exif --execute).'
+                : `Could not load photos (${res.error}).`;
             note();
             renderContent();
             return;
@@ -1157,6 +1164,7 @@
         .pl-cover--collage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
         .pl-cover--collage img { min-height: 0; min-width: 0; }
         .pl-period .pl-cover:not(.pl-cover--collage) img { position: absolute; inset: 0; }
+        .pl-cover--abstract { background: linear-gradient(180deg, hsl(var(--cover-hue, 270), 45%, 22%), hsl(calc(var(--cover-hue, 270) + 25), 55%, 62%) 75%, hsl(calc(var(--cover-hue, 270) + 50), 60%, 86%)); }
         .pl-cover--abstract b { position: absolute; top: 8%; left: 8%; right: 8%; color: #fff; font-family: var(--font-sans); font-size: 15px; }
         .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 18px 12px; }
         .pl-person { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; min-width: 0; }

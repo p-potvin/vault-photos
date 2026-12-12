@@ -210,13 +210,15 @@ function registerIpc() {
     });
     ipcMain.handle('image:enhance', async (_event, file, operation) => {
         try {
-            if (!path.isAbsolute(file || '') || !['upscale', 'denoise'].includes(operation)) throw new Error('Invalid enhancement request');
+            if (!path.isAbsolute(file || '') || !['upscale', 'denoise', 'edge'].includes(operation)) throw new Error('Invalid enhancement request');
             await fs.access(file);
             const dir = path.join(path.dirname(file), '.enhanced');
             await fs.mkdir(dir, { recursive: true });
             const output = path.join(dir, `${randomUUID()}.png`);
             if (operation === 'denoise') {
                 await execFileAsync('magick', [file, '-statistic', 'Median', '3', output], { windowsHide: true, timeout: 120000 });
+            } else if (operation === 'edge') {
+                await execFileAsync('magick', [file, '-edge', '1', output], { windowsHide: true, timeout: 120000 });
             } else {
                 const cli = process.env.VW_CLI || path.join(os.homedir(), 'Desktop', 'Github Repos', 'vault-commander', 'cli');
                 const tool = path.join(cli, 'utils', 'realesrgan-ncnn-vulkan.exe');

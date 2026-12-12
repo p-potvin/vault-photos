@@ -1,6 +1,6 @@
 /* ==========================================================================
    Vault Explorer — Modular In-App Image Viewer (Maximized Lightbox)
-   Includes: Slideshow autoplay, Zoom, Pan, AI Super-Res/Denoise,
+   Includes: Slideshow autoplay, Zoom, Pan, AI Super-Res/Denoise/Edge,
    and direct bridge into the Canvas Photo Editor.
    ========================================================================== */
 
@@ -353,16 +353,22 @@
                         <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                         Edit Photo
                     </button>
-                    <label for="iv-gallery">Gallery</label>
-                    <select id="iv-gallery" aria-label="Recognition gallery">
-                        <option value="">Choose gallery</option>
-                        <option value="amd">Models</option>
-                        <option value="gallery">Gallery</option>
-                        <option value="celebrities">Celebrities</option>
-                    </select>
-                    <button class="iv-tool-btn" id="iv-recognize">Recognize people</button>
-                    <label>Indicator size <input id="iv-indicator-size" type="range" min="4" max="64" value="16"></label>
-                    <span id="iv-recognition-status" role="status" aria-live="polite"></span>
+
+                    <div class="iv-divider"></div>
+
+                    <div class="iv-recognize-group">
+                        <select id="iv-gallery" aria-label="Recognition gallery">
+                            <option value="">Choose gallery</option>
+                            <option value="amd">Models</option>
+                            <option value="gallery">Gallery</option>
+                            <option value="celebrities">Celebrities</option>
+                        </select>
+                        <button class="iv-tool-btn" id="iv-recognize">
+                            <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            Recognize people
+                        </button>
+                        <label class="iv-indicator" title="Indicator size"><span class="iv-sr">Indicator size</span><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></svg><input id="iv-indicator-size" type="range" min="4" max="64" value="16"></label>
+                    </div>
 
                     <div class="iv-divider"></div>
 
@@ -370,9 +376,10 @@
                         <span class="iv-ai-badge">AI Core</span>
                         <button class="iv-ai-btn" id="iv-btn-ai-upscale" title="Real-ESRGAN AI Super-Resolution (4x)">Super-Res</button>
                         <button class="iv-ai-btn" id="iv-btn-ai-denoise" title="ImageMagick Median Denoise">Denoise</button>
+                        <button class="iv-ai-btn" id="iv-btn-ai-edge" title="ImageMagick Edge Detection">Edge detect</button>
                     </div>
                 </div>
-                <div class="iv-stats" id="iv-stats-lbl">Image size: --x-- | Zoom: 100%</div>
+                <div class="iv-stats-row"><span class="iv-stats" id="iv-stats-lbl">Image size: --x-- | Zoom: 100%</span><span id="iv-recognition-status" class="iv-stats" role="status" aria-live="polite"></span></div>
             </div>
         `;
 
@@ -447,6 +454,7 @@
 
         const aiUpscale = el('iv-btn-ai-upscale');
         const aiDenoise = el('iv-btn-ai-denoise');
+        const aiEdge = el('iv-btn-ai-edge');
 
         // AI enhancement cache: originalPath -> enhancedPath
         const _enhancedCache = new Map();
@@ -529,6 +537,13 @@
                 const item = imagesInGrid[currentImageIndex]?.item;
                 if (!item || !window.electronAPI?.enhanceImageMagick) return;
                 runEnhancement(aiDenoise, window.electronAPI.enhanceImageMagick, [item.path, 'denoise'], 'Denoise');
+            });
+        }
+        if (aiEdge) {
+            aiEdge.addEventListener('click', () => {
+                const item = imagesInGrid[currentImageIndex]?.item;
+                if (!item || !window.electronAPI?.enhanceImageMagick) return;
+                runEnhancement(aiEdge, window.electronAPI.enhanceImageMagick, [item.path, 'edge'], 'Edge detect');
             });
         }
 

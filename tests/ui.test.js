@@ -205,6 +205,8 @@ test('library and people navigation run in the standalone Electron shell', { tim
         await assertAccessible(page);
         await page.waitForFunction(() => document.getElementById('font-select').options.length > 1, null, { timeout: 15000 });
         const installedFont = await page.locator('#font-select option').nth(1).getAttribute('value');
+        await page.click('[data-tool="text"]');
+        assert.equal(await page.locator('#font-search').isVisible(), true);
         await page.fill('#font-search', installedFont);
         await page.selectOption('#font-select', installedFont);
         if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-editor.png') });
