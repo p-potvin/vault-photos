@@ -107,11 +107,13 @@ test('library and people navigation run in the standalone Electron shell', { tim
     try {
         app = await _electron.launch({
             ...launchOptions(),
-            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${server.address().port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
+            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${server.address().port}`, RAGGAE_READ_URL: `http://127.0.0.1:${server.address().port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
         });
 
         const page = await app.firstWindow();
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        // the first load's scripts must finish before the reload, or the reload aborts them (requestfailed)
+        await page.waitForLoadState('load');
         const errors = [];
         const startupConsole = [];
         const startupRequests = [];
@@ -275,7 +277,7 @@ test('library and people navigation run in the standalone Electron shell', { tim
         await app.close();
         app = await _electron.launch({
             ...launchOptions(),
-            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${server.address().port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
+            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${server.address().port}`, RAGGAE_READ_URL: `http://127.0.0.1:${server.address().port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
         });
         const reopened = await app.firstWindow();
         await reopened.waitForSelector('.pl-tile');
@@ -319,7 +321,7 @@ test('offline library scans local folders and retains date navigation', { timeou
     try {
         app = await _electron.launch({
             ...launchOptions(),
-            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
+            env: { ...process.env, RAGGAE_URL: `http://127.0.0.1:${port}`, RAGGAE_READ_URL: `http://127.0.0.1:${port}`, VAULT_PHOTOS_TEST_USER_DATA: dir },
         });
         const page = await app.firstWindow();
         await page.waitForSelector('.pl-tile');

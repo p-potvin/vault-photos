@@ -34,21 +34,45 @@ function photoId(id) {
 }
 
 class GatewayError extends Error {
-    constructor(message, status) {
+    constructor(message, status, answered = false) {
         super(message);
         this.name = 'GatewayError';
         this.status = status;
+        this.answered = answered;   // the server explained the error (a `detail`): the route exists
     }
 }
 
+// raggae-read (Rust, loopback) answers the photo reads from the catalog directly; the Python gateway is the fallback.
+// After a miss it is left alone this long, then tried again (the back-off vault-music uses).
+const READ_BACKOFF_MS = 60000;
+
 class Gateway {
-    constructor(origin, fetchImpl = globalThis.fetch) {
+    constructor(origin, fetchImpl = globalThis.fetch, { readOrigin, now = Date.now } = {}) {
         this.origin = gatewayUrl(origin);
+        this.readOrigin = readOrigin ? gatewayUrl(readOrigin) : null;
         this.fetch = fetchImpl;
+        this.now = now;
+        this.readRetryAt = 0;
     }
 
-    async request(route, { query = {}, body, method = 'GET', contentType } = {}) {
-        const url = new URL(route, this.origin);
+    /** A photo read: raggae-read first, the gateway when it is down, lacks the route (a bare 404) or fails (503,
+     *  5xx). A 400, or a 404 that says what is missing (an unknown photo), is a real answer and is not retried. */
+    async read(route, query) {
+        if (this.readOrigin && this.now() >= this.readRetryAt) {
+            try {
+                return await this.request(route, { query, origin: this.readOrigin, timeout: 5000 });
+            } catch (error) {
+                if (error instanceof GatewayError && (error.status === 400 || (error.status === 404 && error.answered))) {
+                    throw error;
+                }
+                this.readRetryAt = this.now() + READ_BACKOFF_MS;
+            }
+        }
+        return this.request(route, { query });
+    }
+
+    async request(route, { query = {}, body, method = 'GET', contentType, origin = this.origin, timeout = 20000 } = {}) {
+        const url = new URL(route, origin);
         for (const [key, value] of Object.entries(query)) {
             if (value !== undefined && value !== null && value !== '') {
                 url.searchParams.set(key, String(value));
@@ -59,7 +83,7 @@ class Gateway {
             response = await this.fetch(url, {
                 method, body, redirect: 'error',
                 headers: { 'x-vw-project': 'vault-photos', ...(contentType ? { 'content-type': contentType } : {}) },
-                signal: AbortSignal.timeout(20000),
+                signal: AbortSignal.timeout(timeout),
             });
         } catch (error) {
             throw new GatewayError(`Gateway unavailable: ${error.message}`);
@@ -72,14 +96,14 @@ class Gateway {
             } catch (error) {
                 if (!(error instanceof SyntaxError)) throw error;
             }
-            throw new GatewayError(detail || `Gateway returned HTTP ${response.status}`, response.status);
+            throw new GatewayError(detail || `Gateway returned HTTP ${response.status}`, response.status, Boolean(detail));
         }
         return response.json();
     }
 
-    library(query) { return this.request('/v1/photos/library', { query }); }
-    timeline(query) { return this.request('/v1/photos/timeline', { query }); }
-    photo(id) { return this.request(`/v1/photos/${photoId(id)}`); }
+    library(query) { return this.read('/v1/photos/library', query); }
+    timeline(query) { return this.read('/v1/photos/timeline', query); }
+    photo(id) { return this.read(`/v1/photos/${photoId(id)}`, {}); }
     mediaByPath(file) {
         if (typeof file !== 'string' || !file) throw new Error('Photo path is required');
         return this.request('/v1/media/by-path', { query: { path: file } });
@@ -89,7 +113,7 @@ class Gateway {
         return this.request('/v1/identities', { query: { ...query, gallery: galleryName(gallery) } });
     }
     personPhotos(gallery, id, query) {
-        return this.request(`/v1/photos/person/${galleryName(gallery)}/${identityId(id)}`, { query });
+        return this.read(`/v1/photos/person/${galleryName(gallery)}/${identityId(id)}`, query);
     }
     recognize(gallery, bytes) {
         if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Error('A photo is required');
@@ -133,4 +157,4 @@ class Gateway {
     }
 }
 
-module.exports = { Gateway, GatewayError, gatewayUrl };
+module.exports = { Gateway, GatewayError, gatewayUrl, READ_BACKOFF_MS };

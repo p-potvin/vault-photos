@@ -12,7 +12,7 @@ npm install
 npm start
 ```
 
-Vault Photos connects to vault-raggae at `http://127.0.0.1:8750`. Set `RAGGAE_URL` before launch to use another loopback or tailnet gateway. Identity data and face recognition remain on the gateway; recognition is requested only when the user selects it. The gateway must have the chosen gallery enabled for `/v1/faces/who`.
+Vault Photos reads the photo library from vault-raggae's raggae-read (`http://127.0.0.1:8754`, the catalog read directly) and falls back to the gateway at `http://127.0.0.1:8750` when raggae-read is down or lacks a route, leaving raggae-read alone for a minute after a miss. Set `RAGGAE_URL` before launch to use another loopback or tailnet gateway, and `RAGGAE_READ_URL` for another raggae-read (`off` skips it). Writes, recognition and image conversion always go to the gateway. Identity data and face recognition remain on the gateway; recognition is requested only when the user selects it. The gateway must have the chosen gallery enabled for `/v1/faces/who`.
 
 The gateway defaults its live-recognition gallery list to `celebrities`; an operator must configure `RAGGAE_FACES_GALLERIES` and restart the gateway to enable other galleries such as `amd`. Vault Photos reports gateway errors rather than silently switching galleries.
 

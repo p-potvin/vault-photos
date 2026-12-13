@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Gateway, gatewayUrl, GatewayError } = require('../src/gateway');
+const { Gateway, gatewayUrl, GatewayError, READ_BACKOFF_MS } = require('../src/gateway');
 const { boxesForPerson, frameImage, zoomAt, mapBox } = require('../src/framing');
 
 test('only loopback and tailnet origins are accepted', () => {
@@ -139,4 +139,43 @@ test('virtual folder migration merges legacy data and enforces move and item typ
         ]))),
         { added: 2, rejected: 1 }
     );
+});
+
+test('photo reads go to raggae-read first and fall back to the gateway for a minute', async () => {
+    let clock = 0;
+    const calls = [];
+    let readUp = true;
+    const gateway = new Gateway('http://127.0.0.1:8750', async url => {
+        calls.push(`${url.port}${url.pathname}`);
+        if (url.port === '8754') {
+            if (!readUp) throw new TypeError('fetch failed');
+            if (url.pathname === '/v1/photos/01HZZZZZZZZZZZZZZZZZZZZZZZ') {
+                return Response.json({ detail: 'no such picture (or its date was not read yet)' }, { status: 404 });
+            }
+            if (url.pathname.startsWith('/v1/photos/person/')) return new Response('', { status: 404 });
+            if (url.searchParams.get('by') === 'week') return Response.json({ detail: 'by: year, month or day' }, { status: 400 });
+        }
+        return Response.json({ from: url.port, items: [] });
+    }, { readOrigin: 'http://127.0.0.1:8754', now: () => clock });
+
+    assert.equal((await gateway.library({ roots: 'F:\\Photos' })).from, '8754');
+    await assert.rejects(gateway.timeline({ by: 'week' }), e => e.status === 400);
+    await assert.rejects(gateway.photo('01HZZZZZZZZZZZZZZZZZZZZZZZ'), e => e.status === 404);
+    assert.equal((await gateway.library({})).from, '8754', 'answered errors do not start the back-off');
+
+    assert.equal((await gateway.personPhotos('amd', 3, {})).from, '8750', 'a route raggae-read lacks');
+    calls.length = 0;
+    assert.equal((await gateway.library({})).from, '8750');
+    assert.deepEqual(calls, ['8750/v1/photos/library'], 'raggae-read is skipped during the back-off');
+
+    clock += READ_BACKOFF_MS;
+    readUp = false;
+    assert.equal((await gateway.timeline({})).from, '8750', 'down: the gateway answers');
+    clock += READ_BACKOFF_MS;
+    readUp = true;
+    assert.equal((await gateway.timeline({})).from, '8754', 'tried again after the back-off');
+
+    const plain = new Gateway('http://127.0.0.1:8750', async url => Response.json({ from: url.port }));
+    assert.equal((await plain.library({})).from, '8750', 'no read origin: the gateway only');
+    assert.throws(() => new Gateway('http://127.0.0.1:8750', fetch, { readOrigin: 'http://example.com:8754' }));
 });
