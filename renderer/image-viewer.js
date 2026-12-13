@@ -291,6 +291,15 @@
             color: rgba(255, 255, 255, 0.5);
             font-family: var(--font-mono, monospace);
         }
+        .iv-top-bar .iv-info-btn { margin-left: auto; margin-right: 10px; min-height: 36px; }
+        .iv-tool-btn.is-on { color: var(--vault-accent, #B07CFF); }
+        .iv-info { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; padding: 16px; box-sizing: border-box;
+            overflow-y: auto; background: var(--vault-console-surface, #13101c); border-left: 1px solid rgba(255,255,255,0.12);
+            transform: translateX(100%); visibility: hidden; transition: transform 160ms ease, visibility 160ms; z-index: 5; }
+        .iv-info.is-open { transform: none; visibility: visible; }
+        .iv-has-info .iv-next-btn { right: 316px; }
+        .iv-has-info .iv-image-wrapper { margin-right: 300px; }
+        @media (prefers-reduced-motion: reduce) { .iv-info { transition: none; } }
     `;
     document.head.appendChild(styleEl);
 
@@ -308,6 +317,10 @@
         modal.innerHTML = `
             <div class="iv-top-bar">
                 <div class="iv-filename" id="iv-filename-lbl">image.png</div>
+                <button class="iv-tool-btn iv-info-btn" id="iv-btn-info" title="Info (I)" aria-controls="iv-info" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v5m0-8h.01"/></svg>
+                    Info
+                </button>
                 <button class="iv-close-btn" id="iv-btn-close" title="Close (Esc)" aria-label="Close">
                     <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
@@ -325,6 +338,7 @@
                 <button class="iv-nav-btn iv-next-btn" id="iv-btn-next" title="Next Image (Right Arrow)" aria-label="Next image">
                     <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                 </button>
+                <aside class="iv-info" id="iv-info" aria-label="Photo details" inert><div id="iv-info-content"></div></aside>
             </div>
 
             <div class="iv-bottom-bar">
@@ -403,6 +417,7 @@
         const recognition = el('iv-recognize');
         const gallerySelect = el('iv-gallery');
         const recognitionStatus = el('iv-recognition-status');
+        el('iv-btn-info').addEventListener('click', () => setInfoOpen(!infoOpen()));
         const viewport = wrapper.parentElement;
         const indicator = document.createElement('div');
         indicator.className = 'cursor-indicator';
@@ -697,6 +712,47 @@
         updateTransform();
     }
 
+    // ── Info panel (plan phase 2): date and where it came from, camera, lens, exposure, size, place, people ──
+    const infoOpen = () => !!window.appSettings.viewerInfoOpen;
+    function setInfoOpen(open) {
+        window.appSettings.viewerInfoOpen = open;
+        window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
+        syncInfo();
+        if (open) renderViewerInfo();
+    }
+    function syncInfo() {
+        const panel = el('iv-info');
+        if (!panel) return;
+        panel.classList.toggle('is-open', infoOpen());
+        panel.inert = !infoOpen();
+        el('iv-btn-info').classList.toggle('is-on', infoOpen());
+        el('iv-btn-info').setAttribute('aria-expanded', String(infoOpen()));
+        el('image-viewer-modal').classList.toggle('iv-has-info', infoOpen());
+    }
+    async function renderViewerInfo() {
+        const box = el('iv-info-content');
+        const current = imagesInGrid[currentImageIndex];
+        if (!box || !current || !infoOpen()) return;
+        const item = current.item;
+        const revision = loadRevision;
+        const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const head = `<div class="pl-info__name">${esc(item.name || String(item.path || '').split(/[\\/]/).pop())}</div>`;
+        box.innerHTML = `${head}<div class="pl-info__empty">Loading…</div>`;
+        let d = { ...item }, note = '';
+        if (window.photosLibraryState?.offline) note = 'Catalog offline: file date only.';
+        else {
+            try { d = await window.photoDetails(item); }
+            catch (error) { note = `Details unavailable: ${error.message}`; }
+        }
+        if (revision !== loadRevision) return;
+        const names = [...new Set((d.people || []).map(p => p.name || (p.identity_id ? `#${p.identity_id}` : '')).filter(Boolean))];
+        if (!names.length && item.selectedPerson?.name) names.push(item.selectedPerson.name);
+        box.innerHTML = `${head}${window.photoInfoRows(d)}
+            <div class="pl-info__head">People</div>
+            ${names.length ? names.map(n => `<div class="pl-info__person"><span>${esc(n)}</span></div>`).join('') : '<div class="pl-info__empty">Nobody recognised.</div>'}
+            ${note ? `<div class="pl-info__empty">${esc(note)}</div>` : ''}`;
+    }
+
     function navigateImage(direction) {
         if (!imagesInGrid.length) return;
         let newIndex = (currentImageIndex + direction + imagesInGrid.length) % imagesInGrid.length;
@@ -730,6 +786,9 @@
             adjustZoom(-0.2);
         } else if (e.key === '0') {
             resetView();
+        } else if ((e.key === 'i' || e.key === 'I') && !e.ctrlKey && !e.altKey && !e.metaKey &&
+            !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+            setInfoOpen(!infoOpen());
         }
     }
 
@@ -749,6 +808,7 @@
 
         img.style.opacity = '0';
         img.src = window.sanitizePath(item.path);
+        renderViewerInfo();
 
         img.onload = async () => {
             img.style.opacity = '1';
@@ -818,6 +878,11 @@
 
         returnFocus = document.activeElement;
         window.setPhotosBackgroundInert(true);
+        syncInfo();
+        // SFW: no recognition against the NSFW galleries (src/sfw.js refuses them too)
+        el('iv-gallery').querySelectorAll('option[value="amd"], option[value="gallery"]').forEach(option => {
+            option.hidden = option.disabled = window.photosSfw();
+        });
         loadImage(imagesInGrid[targetIndex].item, targetIndex);
         el('iv-btn-close').focus();
         window.addEventListener('keydown', handleKeydown);

@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 12 Dec 2026 22:50 (Claude Opus 5.5, Clopeux-Desktop: plan phases 0 and 1 done)
+Last updated: Sat, 12 Dec 2026 23:55 (Claude Opus 5.5, Clopeux-Desktop: SFW switch and plan phase 2 in the app)
 
 ## Mandate
 
@@ -31,23 +31,41 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## In flight
 
-- vault-raggae#238 (v0.65.1): Media Sync skips a volume with no change journal. The new D: has none, so every pass
-  since Sat 12 Dec 18:00 stopped for all drives. D: also needs `fsutil usn createjournal` (operator, admin).
+- **This PR (0.4.0, branch `claude/sfw-and-filters`, operator merges):** Content switch (SFW / NSFW) like vault-raggae's
+  catalog app, SFW by default; plan phase 2 in the app (filter chips: camera, lens, location, from / to month; the
+  viewer's Info panel, `I`). SFW is enforced in the main process (`src/sfw.js`): hidden folders go out as `skip`,
+  anything under them that comes back anyway is dropped (the live servers ignore `skip` until vault-raggae#239 merges,
+  so until then the timeline's counts still include hidden photos, but no hidden picture is shown), the NSFW People
+  galleries (`amd`, `gallery`) are refused, and the folder list and offline scan skip them. Also fixes a grid that kept
+  the old tiles when a reload's first page had as many tiles as the last one (`loadMore` appended).
+  On the PC: `nsfwFolders` set Sat 12 Dec 23:50 to three folders under `F:\Photos\I-drive` (old file kept as
+  `settings.json.bak-20261212-sfw`): SFW shows 4,490 of 21,786 photos, none from those folders (checked live, with
+  raggae-read from #239 on a spare port).
+- **vault-raggae#239 (v0.66.0, michael merges):** `skip`, `make` / `model` / `lens` / `from` / `to` / `gps` on
+  `/v1/photos/library|timeline` and `GET /v1/photos/facets`, in raggae-read and the gateway. Live store: facets 420 ms
+  cold / 2 ms cached, a `skip` page 8-15 ms, a camera filter 33-45 ms. Until it is live, the filter row stays hidden
+  (no facets) and the reads fall back as today.
 
 ## Next actions
 
-Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> **2** -> 6 -> 3 -> 4 -> 5 -> 7 -> 8.
+Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> **6** -> 3 -> 4 -> 5 -> 7 -> 8.
 
-1. Phase 2: `make` / `model` / `lens` / `from` / `to` / `gps` filters and `GET /v1/photos/facets` in both raggae
-   servers (vault-raggae PR, michael merges), then the info panel and filter chips here.
-2. Timeline under 20 ms needs a covering index on `photo_meta` (path, taken) in vault-raggae; not urgent (26-44 ms).
-3. `G:\Photos` holds a partial copy of the album (628 files, all also on F:): delete it (the agent's delete was
+1. After #239 merges: build raggae-read, restart it and the gateway (vault-raggae AGENTS.md), then check the filter
+   row on the PC with the default `RAGGAE_READ_URL`.
+2. Phase 6 (viewer): people boxes and place in the Info panel (place names come with phase 3).
+3. A camera filter walks the `taken` index (33-45 ms): an index on `photo_meta(model, taken)` in vault-raggae if it
+   matters. Timeline under 20 ms still needs the covering index (26-44 ms).
+4. `G:\Photos` holds a partial copy of the album (628 files, all also on F:): delete it (the agent's delete was
    refused as a protected path).
 ## Operator asks
 
 - None open.
 
 ## Decisions on record
+
+- Sat, 12 Dec 2026, operator: an SFW / NSFW switch like vault-raggae's catalog app, SFW by default, so the adult
+  folders copied from I: don't mix with the family album. The folder list is a local setting (`nsfwFolders`), never
+  in this public repo; SFW also hides the People galleries raggae counts as NSFW (`amd`, `gallery`).
 
 - Sat, 12 Dec 2026, operator (interview): read path = raggae-read photo routes, gateway as fallback, folder scan last;
   features = EXIF filters / info, places + offline map, album content search, duplicates for **manual review only**

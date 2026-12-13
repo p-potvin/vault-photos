@@ -103,6 +103,7 @@ class Gateway {
 
     library(query) { return this.read('/v1/photos/library', query); }
     timeline(query) { return this.read('/v1/photos/timeline', query); }
+    facets(query) { return this.read('/v1/photos/facets', query); }
     photo(id) { return this.read(`/v1/photos/${photoId(id)}`, {}); }
     mediaByPath(file) {
         if (typeof file !== 'string' || !file) throw new Error('Photo path is required');

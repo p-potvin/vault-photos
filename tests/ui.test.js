@@ -52,7 +52,7 @@ test('library and people navigation run in the standalone Electron shell', { tim
     const png = fixturePng();
     fs.writeFileSync(image, png);
     fs.writeFileSync(unsupported, 'not a supported image');
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir] }));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir], photosSfw: false })); // NSFW: covers the Models and Gallery people
     const photo = { vw_id: id, path: image, taken: '2026-01-01T10:00:00', width: 3, height: 3 };
     const calls = [];
     let conversions = 0;
@@ -295,6 +295,117 @@ test('library and people navigation run in the standalone Electron shell', { tim
         await reopened.waitForFunction(() => document.getElementById('photo-editor-canvas').width === 3);
         await assertAccessible(reopened);
         if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await reopened.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-editor-qc.png') });
+    } finally {
+        if (app) await app.close();
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('SFW hides its folders and galleries by default; filters and the viewer info panel', { timeout: 60000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-sfw-'));
+    const photos = path.join(dir, 'photos');           // not the profile folder: Electron writes its caches there
+    const hidden = path.join(photos, 'Hidden');
+    const family = path.join(photos, 'Family');
+    fs.mkdirSync(hidden, { recursive: true });
+    fs.mkdirSync(family);
+    const png = fixturePng();
+    const shown = path.join(family, 'shown.png');
+    const secret = path.join(hidden, 'secret.png');
+    fs.writeFileSync(shown, png);
+    fs.writeFileSync(secret, png);
+    const extra = path.join(family, 'extra.png');
+    fs.writeFileSync(extra, png);
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [photos], nsfwFolders: [hidden] }));
+    const items = [
+        { vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FA1', path: shown, taken: '2025-06-01T10:00:00', taken_from: 'exif', width: 3, height: 3 },
+        // a server that predates `skip` sends this anyway: the app drops it
+        { vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FA2', path: secret, taken: '2025-05-01T10:00:00', taken_from: 'exif', width: 3, height: 3 },
+        { vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FA3', path: extra, taken: '2025-04-01T10:00:00', taken_from: 'file', width: 3, height: 3 },
+    ];
+    const queries = [];
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        queries.push({ route: url.pathname, query: Object.fromEntries(url.searchParams) });
+        let body;
+        if (url.pathname === '/v1/img') { res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return; }
+        if (url.pathname === '/v1/photos/library') {
+            const model = url.searchParams.get('model');
+            body = { items: model ? items.slice(0, 1) : items, next: null };
+        } else if (url.pathname === '/v1/photos/facets') {
+            body = { total: 2, cameras: [{ make: 'Canon', model: 'EOS R6', count: 1 }, { make: 'Apple', model: 'iPhone 12', count: 1 }],
+                lenses: [{ lens: 'RF 35mm', count: 1 }], gps: { with: 1, without: 1 }, years: [{ year: '2025', count: 2 }] };
+        } else if (url.pathname === '/v1/media/by-path') body = { vw_id: items[0].vw_id, identities: [] };
+        else if (url.pathname === `/v1/photos/${items[0].vw_id}`) {
+            body = { ...items[0], make: 'Canon', model: 'EOS R6', lens: 'RF 35mm', iso: 200, fnumber: 2.8, exposure: '1/250', focal: 35, people: [] };
+        } else if (url.pathname === '/v1/identities') body = { items: [{ id: 1, name: 'Famous person' }], count: 1 };
+        else { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(body));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    let app;
+    try {
+        app = await _electron.launch({ ...launchOptions(), env: { ...process.env, RAGGAE_URL: origin, RAGGAE_READ_URL: origin, VAULT_PHOTOS_TEST_USER_DATA: dir } });
+        const page = await app.firstWindow();
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.waitForSelector('.pl-tile.is-loaded');
+        assert.equal(await page.locator('#content-mode').textContent(), 'SFW', 'SFW is the default');
+        assert.equal(await page.locator('.pl-tile').count(), 2, 'the hidden folder is dropped even if the server sends it');
+        const library = queries.find(q => q.route === '/v1/photos/library');
+        assert.equal(library.query.skip, hidden, 'the hidden folders are sent as skip');
+        assert.equal(queries.find(q => q.route === '/v1/photos/facets').query.skip, hidden);
+        assert.deepEqual(await page.locator('.pl-side__name').allTextContents(), ['Library', 'People', 'Family'], 'the hidden folder is not listed');
+
+        // filters: facets fill the chips; picking a camera narrows the read
+        await page.waitForSelector('#pl-f-camera option:nth-child(3)', { state: 'attached' });
+        await page.selectOption('#pl-f-camera', { label: 'Canon EOS R6 (1)' });
+        await page.waitForFunction(() => document.getElementById('pl-f-clear'));
+        const libraryWith = async (test) => {
+            for (let i = 0; i < 100 && !queries.some(q => q.route === '/v1/photos/library' && test(q.query)); i++) await page.waitForTimeout(50);
+            return queries.filter(q => q.route === '/v1/photos/library' && test(q.query)).at(-1)?.query || {};
+        };
+        const narrowed = await libraryWith(q => q.model);
+        assert.equal(narrowed.make, 'Canon');
+        assert.equal(narrowed.model, 'EOS R6');
+        await page.waitForFunction(() => document.querySelectorAll('.pl-tile').length === 1, null, { timeout: 5000 });
+        await assertAccessible(page);
+        await page.click('#pl-f-clear');
+        await page.waitForFunction(() => !document.getElementById('pl-f-clear') && document.querySelectorAll('.pl-tile').length === 2);
+
+        // the viewer's info panel
+        await page.locator('.pl-tile').first().dblclick();
+        await page.waitForSelector('#image-viewer-modal.active');
+        await page.keyboard.press('i');
+        await page.waitForFunction(() => document.getElementById('iv-info-content').textContent.includes('EOS R6'));
+        const info = await page.locator('#iv-info-content').innerText();
+        for (const text of ['Canon EOS R6', 'RF 35mm', '200', 'ƒ/2.8', '1/250 s', '35 mm', 'from the camera']) assert.ok(info.includes(text), text);
+        assert.equal(await page.locator('#iv-gallery option[value="amd"]').evaluate(o => o.disabled), true, 'no NSFW recognition in SFW');
+        await assertAccessible(page);
+        await page.click('#iv-btn-close');
+
+        // People: only the SFW gallery
+        await page.click('[data-key="people"]');
+        await page.waitForSelector('.pl-person');
+        assert.deepEqual(await page.locator('#pl-gallery option').evaluateAll(o => o.map(x => x.value)), ['celebrities']);
+        assert.equal(queries.filter(q => q.route === '/v1/identities').at(-1).query.gallery, 'celebrities');
+
+        // NSFW: everything comes back
+        await page.click('[data-key="library"]');
+        await page.click('#content-mode');
+        await page.waitForSelector('dialog.pl-dialog');
+        assert.match(await page.locator('dialog.pl-dialog').innerText(), /Hidden/);
+        await assertAccessible(page);
+        await page.click('[data-mode="nsfw"]');
+        await page.click('dialog [data-close]');
+        await page.waitForFunction(() => document.querySelectorAll('.pl-tile').length === 3);
+        assert.equal(queries.filter(q => q.route === '/v1/photos/library').at(-1).query.skip, undefined);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).photosSfw, false);
+        assert.equal(await page.locator('#content-mode').textContent(), 'NSFW');
+        assert.deepEqual(errors, []);
     } finally {
         if (app) await app.close();
         await new Promise(resolve => server.close(resolve));

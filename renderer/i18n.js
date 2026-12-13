@@ -32,6 +32,17 @@
         '‹ People': '‹ Personnes', '‹ All years': '‹ Toutes les années', 'Rename…': 'Renommer…',
         Taken: 'Date', Camera: 'Appareil', Lens: 'Objectif', Exposure: 'Exposition',
         Size: 'Taille', Place: 'Lieu', 'Live Photo': 'Photo animée', Folder: 'Dossier',
+        ISO: 'ISO', Aperture: 'Ouverture', Shutter: 'Vitesse', 'Focal length': 'Focale',
+        Filters: 'Filtres', 'All cameras': 'Tous les appareils', 'All lenses': 'Tous les objectifs',
+        'Any location': 'Tous les lieux', From: 'Du', To: 'Au', 'Clear filters': 'Effacer les filtres',
+        Location: 'Lieu', Content: 'Contenu', 'Hidden in SFW': 'Masqués en mode SFW', 'Add folders…': 'Ajouter des dossiers…',
+        Remove: 'Retirer', 'No folders yet.': 'Aucun dossier.', 'NSFW shows everything.': 'NSFW affiche tout.',
+        'SFW hides the folders below and the Models and Gallery people.':
+            'SFW masque les dossiers ci-dessous et les personnes des galeries Modèles et Galerie.',
+        'Content: SFW': 'Contenu : SFW', 'Content: NSFW': 'Contenu : NSFW', 'Photo details': 'Détails de la photo',
+        'Catalog offline: file date only.': 'Catalogue hors ligne : date du fichier seulement.',
+        'Catalog offline: filters need the catalog; showing the folders on disk, by file date.':
+            'Catalogue hors ligne : les filtres nécessitent le catalogue; dossiers locaux, par date de fichier.',
         'Photo editor': 'Éditeur de photos', 'Save copy': 'Enregistrer une copie', Close: 'Fermer',
         Move: 'Déplacer', Fit: 'Ajuster la vue', Crop: 'Rogner', Rotate: 'Pivoter', Flip: 'Inverser',
         Brush: 'Pinceau', Arrow: 'Flèche', Text: 'Texte', Adjust: 'Réglages',

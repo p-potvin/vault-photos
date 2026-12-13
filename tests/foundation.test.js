@@ -8,6 +8,22 @@ const path = require('node:path');
 const { Gateway, gatewayUrl, GatewayError, READ_BACKOFF_MS } = require('../src/gateway');
 const { boxesForPerson, frameImage, zoomAt, mapBox } = require('../src/framing');
 
+test('SFW is the default and hides its folders and the NSFW galleries', () => {
+    const sfw = require('../src/sfw');
+    const settings = { nsfwFolders: ['F:\\Photos\\Hidden\\', '', 'f:/photos/hidden', 'G:\\Other'] };
+    assert.equal(sfw.isSfw({}), true);
+    assert.deepEqual(sfw.hiddenFolders(settings), ['F:\\Photos\\Hidden', 'G:\\Other']);
+    assert.deepEqual(sfw.hiddenFolders({ ...settings, photosSfw: false }), []);
+    const hidden = sfw.hiddenFolders(settings);
+    assert.equal(sfw.isHidden('F:\\Photos\\Hidden\\a.jpg', hidden), true);
+    assert.equal(sfw.isHidden('f:\\PHOTOS\\hidden', hidden), true);
+    assert.equal(sfw.isHidden('F:\\Photos\\Hidden copy\\a.jpg', hidden), false, 'a sibling with the same prefix stays');
+    assert.equal(sfw.isHidden('F:\\Photos\\Family\\a.jpg', hidden), false);
+    assert.equal(sfw.galleryHidden('amd', {}), true);
+    assert.equal(sfw.galleryHidden('celebrities', {}), false);
+    assert.equal(sfw.galleryHidden('gallery', { photosSfw: false }), false);
+});
+
 test('only loopback and tailnet origins are accepted', () => {
     assert.equal(gatewayUrl('http://127.0.0.1:8750'), 'http://127.0.0.1:8750');
     assert.equal(gatewayUrl('http://100.71.101.21:8750'), 'http://100.71.101.21:8750');

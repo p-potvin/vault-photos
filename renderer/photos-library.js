@@ -17,7 +17,10 @@
     const GW = (window.electronAPI && window.electronAPI.raggaeUrl) || 'http://127.0.0.1:8750';   // RAGGAE_URL
     const PAGE = 300;
     const PEOPLE_PAGE = 120;
-    const GALLERIES = [{ id: 'amd', label: 'Models' }, { id: 'gallery', label: 'Gallery' }, { id: 'celebrities', label: 'Celebrities' }];
+    const GALLERIES = [{ id: 'amd', label: 'Models', nsfw: true }, { id: 'gallery', label: 'Gallery', nsfw: true },
+        { id: 'celebrities', label: 'Celebrities' }];
+    /** The People galleries the content switch allows (src/sfw.js refuses the others in the main process too). */
+    const galleries = () => GALLERIES.filter(g => !g.nsfw || (window.photosSfw && !window.photosSfw()));
     const IMG_SIZES = [96, 160, 240, 320, 480, 640, 960, 1280];
     const PHOTO_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'tiff', 'tif']);
     // a drawn cross: the ✕ character sits off center in most fonts
@@ -33,21 +36,88 @@
         periods: null,
         sel: new Set(), anchor: -1, focus: -1,
         infoOpen: false,
-        people: [], peopleOffset: 0, peopleTotal: null, peopleQ: '', gallery: 'amd',
+        people: [], peopleOffset: 0, peopleTotal: null, peopleQ: '', gallery: null,
+        filters: {},                // make, model, lens, from, to, gps (plan phase 2)
+        facets: null,
         person: null, album: null, folder: null,
         folders: null,
         scrollPos: {}, renderedViewKey: null, pendingScroll: null, restoringScroll: false,
     };
 
+    function gallery() {
+        const ok = galleries();
+        if (!ok.some(g => g.id === S.gallery)) S.gallery = ok[0].id;
+        return S.gallery;
+    }
+
+    // ── Filters (EXIF, plan phase 2) ─────────────────────────────────────────
+    const FILTER_KEYS = ['make', 'model', 'lens', 'from', 'to', 'gps'];
+    function filterParams() {
+        const out = {};
+        for (const k of FILTER_KEYS) if (S.filters[k]) out[k] = S.filters[k];
+        return out;
+    }
+    const filtering = () => Object.keys(filterParams()).length > 0;
+    const filtersApply = () => S.view === 'library' || S.view === 'folder';
+
+    async function loadFacets() {
+        const gen = S.gen;
+        const r = S.view === 'folder' ? [S.folder] : roots();
+        const res = r.length ? await get('/v1/photos/facets', { roots: r.join(';'), all: showAll() ? 1 : '', ...filterParams() }) : null;
+        if (gen !== S.gen) return;
+        S.facets = res && !res.error ? res : null;
+        renderFilters();
+    }
+
+    function renderFilters() {
+        const bar = document.getElementById('pl-filters');
+        if (!bar) return;
+        const on = filtersApply() && !S.offline && (S.facets || filtering());
+        bar.style.display = on ? '' : 'none';
+        if (!on) { bar.innerHTML = ''; return; }
+        const f = S.facets || { cameras: [], lenses: [], gps: { with: 0, without: 0 }, years: [] };
+        const n = (v) => Number(v || 0).toLocaleString(window.photoLocale());
+        const camKey = (make, model) => JSON.stringify([make || '', model || '']);
+        const camNow = S.filters.model ? camKey(S.filters.make, S.filters.model) : '';
+        const cams = f.cameras.map(c => ({ key: camKey(c.make, c.model), label: `${window.cameraName(c.make, c.model)} (${n(c.count)})` }));
+        if (camNow && !cams.some(c => c.key === camNow)) cams.unshift({ key: camNow, label: window.cameraName(S.filters.make, S.filters.model) });
+        const lenses = f.lenses.map(l => ({ key: l.lens, label: `${l.lens} (${n(l.count)})` }));
+        if (S.filters.lens && !lenses.some(l => l.key === S.filters.lens)) lenses.unshift({ key: S.filters.lens, label: S.filters.lens });
+        const opt = (value, label, now) => `<option value="${esc(value)}"${value === now ? ' selected' : ''}>${esc(label)}</option>`;
+        const years = (f.years || []).map(y => y.year).filter(Boolean);
+        const lo = years.length ? `${years[years.length - 1]}-01` : '';
+        const hi = years.length ? `${years[0]}-12` : '';
+        bar.innerHTML = `
+            <span class="pl-filters__label" aria-hidden="true">Filters</span>
+            <select class="pl-input" id="pl-f-camera" aria-label="Camera">${opt('', 'All cameras', camNow)}${cams.map(c => opt(c.key, c.label, camNow)).join('')}</select>
+            <select class="pl-input" id="pl-f-lens" aria-label="Lens">${opt('', 'All lenses', S.filters.lens || '')}${lenses.map(l => opt(l.key, l.label, S.filters.lens)).join('')}</select>
+            <select class="pl-input" id="pl-f-gps" aria-label="Location">${opt('', 'Any location', S.filters.gps || '')}${opt('1', `With location (${n(f.gps.with)})`, S.filters.gps)}${opt('0', `Without location (${n(f.gps.without)})`, S.filters.gps)}</select>
+            <label class="pl-filters__date">From <input class="pl-input" type="month" id="pl-f-from" value="${esc(S.filters.from || '')}" min="${lo}" max="${hi}"></label>
+            <label class="pl-filters__date">To <input class="pl-input" type="month" id="pl-f-to" value="${esc(S.filters.to || '')}" min="${lo}" max="${hi}"></label>
+            ${filtering() ? `<button type="button" class="pl-link" id="pl-f-clear">Clear filters</button>` : ''}
+            ${S.facets ? `<span class="pl-filters__count" role="status">${esc(n(S.facets.total))} photos</span>` : ''}`;
+        const set = (patch) => { saveScroll(); Object.assign(S.filters, patch); S.before = null; reload(); };
+        bar.querySelector('#pl-f-camera').addEventListener('change', (e) => {
+            const [make, model] = e.target.value ? JSON.parse(e.target.value) : ['', ''];
+            set({ make, model });
+        });
+        bar.querySelector('#pl-f-lens').addEventListener('change', (e) => set({ lens: e.target.value }));
+        bar.querySelector('#pl-f-gps').addEventListener('change', (e) => set({ gps: e.target.value }));
+        bar.querySelector('#pl-f-from').addEventListener('change', (e) => set({ from: e.target.value }));
+        bar.querySelector('#pl-f-to').addEventListener('change', (e) => set({ to: e.target.value }));
+        const clear = bar.querySelector('#pl-f-clear');
+        if (clear) clear.addEventListener('click', () => { set({ make: '', model: '', lens: '', from: '', to: '', gps: '' }); document.getElementById('pl-f-camera')?.focus(); });
+    }
+
     function viewKey() {
         if (S.view === 'folder') {
             const norm = String(S.folder || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-            return `folder:${norm}:${S.zoom}`;
+            return `folder:${norm}:${S.zoom}:${JSON.stringify(filterParams())}`;
         }
         if (S.view === 'album') return `album:${(S.album && S.album.id) || ''}`;
         if (S.view === 'person') return `person:${S.person ? `${S.person.gallery}:${S.person.id}` : ''}`;
-        if (S.view === 'people') return `people:${S.gallery}:${S.peopleQ}`;
-        return `library:${S.zoom}:${S.yearFilter || ''}:${S.before || ''}`;
+        if (S.view === 'people') return `people:${gallery()}:${S.peopleQ}`;
+        return `library:${S.zoom}:${S.yearFilter || ''}:${S.before || ''}:${JSON.stringify(filterParams())}`;
     }
 
     function saveScroll() {
@@ -144,12 +214,13 @@
               </div>
               <span class="pl-spacer"></span>
               <input id="pl-search" class="pl-input" type="search" aria-label="Search people" placeholder="Search people…" style="display:none">
-              <select id="pl-gallery" class="pl-input" aria-label="Gallery" style="display:none">${GALLERIES.map(g => `<option value="${g.id}">${g.label}</option>`).join('')}</select>
+              <select id="pl-gallery" class="pl-input" aria-label="Gallery" style="display:none"></select>
               <label class="pl-check" title="Also show crops, thumbnails, training sets and renders"><input type="checkbox" id="pl-all"> Show all</label>
               <div class="pl-seg" id="pl-layout"><button data-layout="tiles" title="Square tiles" aria-label="Square tiles"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button><button data-layout="river" title="River" aria-label="River"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h8v7H3zM14 4h7v11h-7zM3 14h8v6H3zM14 18h7v2h-7z"/></svg></button></div>
               <input id="pl-size" type="range" min="90" max="420" step="10" title="Tile size (Ctrl + wheel)" aria-label="Tile size">
               <button class="pl-btn" id="pl-info-btn" title="Info (I)" aria-label="Info" aria-controls="pl-info" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 11v5m0-8h.01"/></svg></button>
             </div>
+            <div class="pl-filters" id="pl-filters" role="group" aria-label="Filters" style="display:none"></div>
             <div class="pl-progress" id="pl-progress"></div>
             <div class="pl-note" id="pl-note" style="display:none"></div>
             <div class="pl-body">
@@ -329,7 +400,9 @@
         S.restoringScroll = !!S.pendingScroll;
         const scroll = document.getElementById('pl-scroll');
         if (scroll && !S.pendingScroll) scroll.scrollTop = 0;
+        S.facets = null;
         chrome();
+        if (filtersApply() && roots().length) loadFacets();
         if (S.view === 'people') { loadPeople(true); return; }
         if (S.view === 'album') { loadAlbum(); return; }
         if ((S.view === 'library' || S.view === 'folder') && (S.zoom === 'years' || S.zoom === 'months')) { loadPeriods(); return; }
@@ -344,8 +417,11 @@
         zoom.style.display = libLike ? '' : 'none';
         zoom.querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.zoom === S.zoom));
         document.getElementById('pl-search').style.display = S.view === 'people' ? '' : 'none';
-        document.getElementById('pl-gallery').style.display = S.view === 'people' ? '' : 'none';
-        document.getElementById('pl-gallery').value = S.gallery;
+        const gal = document.getElementById('pl-gallery');
+        gal.style.display = S.view === 'people' ? '' : 'none';
+        gal.innerHTML = galleries().map(g => `<option value="${g.id}">${g.label}</option>`).join('');
+        gal.value = gallery();
+        renderFilters();
         document.getElementById('pl-layout').querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.layout === layout()));
         title.textContent = S.view === 'people' ? 'People' : S.view === 'person' ? (S.person && S.person.name) || 'Person'
             : S.view === 'album' ? (S.album && S.album.name) || 'Album' : S.view === 'folder' ? baseName(S.folder) : 'Library';
@@ -362,7 +438,8 @@
         const n = document.getElementById('pl-note');
         let text = '';
         if (S.error) text = S.error;
-        else if (S.offline) text = 'Catalog offline: photos from the folders on disk, by file date; People unavailable.';
+        else if (S.offline) text = filtering() ? 'Catalog offline: filters need the catalog; showing the folders on disk, by file date.'
+            : 'Catalog offline: photos from the folders on disk, by file date; People unavailable.';
         else if (!roots().length && S.view === 'library') text = 'Choose photo folders above.';
         n.textContent = text;
         if (S.error) {
@@ -396,7 +473,7 @@
         } else {
             const r = S.view === 'folder' ? [S.folder] : roots();
             const before = S.next || S.before || undefined;
-            res = r.length ? await get('/v1/photos/library', { roots: r.join(';'), all: showAll() ? 1 : '', before, limit: PAGE }) : { items: [] };
+            res = r.length ? await get('/v1/photos/library', { roots: r.join(';'), all: showAll() ? 1 : '', before, limit: PAGE, ...filterParams() }) : { items: [] };
         }
         if (gen !== S.gen) return;
         S.loading = false;
@@ -411,10 +488,11 @@
             return;
         }
         S.offline = false;
+        const firstPage = !S.items.length;     // a new view or filter: the old tiles go (append would keep them)
         S.items.push(...res.items.map(toItem));
         S.next = res.next || null;
         note();
-        renderContent(true);
+        renderContent(!firstPage);
     }
 
     function toItem(r) {
@@ -423,6 +501,7 @@
 
     async function offline() {
         S.offline = true;
+        renderFilters();
         const gen = S.gen;
         if (S.view === 'person') {
             S.error = 'People require the gateway.';
@@ -479,7 +558,7 @@
         progress(true);
         const gen = S.gen;
         const r = S.view === 'folder' ? [S.folder] : roots();
-        const res = await get('/v1/photos/timeline', { roots: r.join(';'), all: showAll() ? 1 : '', by: S.zoom === 'years' ? 'year' : 'month' });
+        const res = await get('/v1/photos/timeline', { roots: r.join(';'), all: showAll() ? 1 : '', by: S.zoom === 'years' ? 'year' : 'month', ...filterParams() });
         if (gen !== S.gen) return;
         progress(false);
         if (res === null) { offline(); return; }
@@ -498,7 +577,7 @@
         S.loading = true;
         progress(true);
         const gen = S.gen;
-        const res = await get('/v1/identities', { gallery: S.gallery, q: S.peopleQ, limit: PEOPLE_PAGE, offset: S.people.length, count: 1, sort: 'crops' });
+        const res = await get('/v1/identities', { gallery: gallery(), q: S.peopleQ, limit: PEOPLE_PAGE, offset: S.people.length, count: 1, sort: 'crops' });
         if (gen !== S.gen) return;
         S.loading = false;
         progress(false);
@@ -697,7 +776,7 @@
             d.className = 'pl-person';
             d.innerHTML = `<span class="pl-person__face">${p.cover ? `<img src="${esc(thumb(p.cover, 160))}" alt="" loading="lazy">` : ''}</span>
                 <span class="pl-person__name" title="${esc(p.name)}">${esc(p.name)}</span><span class="pl-person__count">${(p.sample_count || 0).toLocaleString()}</span>`;
-            d.addEventListener('click', () => { saveScroll(); S.person = { gallery: S.gallery, id: p.id, name: p.name }; show('person'); });
+            d.addEventListener('click', () => { saveScroll(); S.person = { gallery: gallery(), id: p.id, name: p.name }; show('person'); });
             grid.appendChild(d);
         }
         if (!S.people.length && !S.loading) grid.innerHTML = '<div class="pl-empty">Nobody matches.</div>';
@@ -1016,21 +1095,12 @@
             if (r) d = { ...it, ...r };
         }
         if (S.items[S.focus] !== it) return;
-        const row = (k, v) => (v || v === 0) ? `<div class="pl-info__row"><span>${k}</span><b>${esc(v)}</b></div>` : '';
-        const cam = [d.make, d.model].filter(Boolean).join(' ');
-        const shot = [d.fnumber && `ƒ/${d.fnumber}`, d.exposure && `${d.exposure} s`, d.focal && `${Math.round(d.focal)} mm`, d.iso && `ISO ${d.iso}`].filter(Boolean).join(' · ');
-        const taken = d.taken ? new Date(d.taken).toLocaleString(window.photoLocale(), { dateStyle: 'full', timeStyle: 'short' }) : '';
         const people = (d.people || []).map(p => `
             <div class="pl-info__person"><span>${esc(p.name || `#${p.identity_id}`)}</span>
             ${p.identity_id && p.gallery ? `<button class="pl-link" data-g="${esc(p.gallery)}" data-id="${p.identity_id}" data-crop="${p.crop_id}" data-name="${esc(p.name || '')}">Not this person</button>` : ''}</div>`).join('');
         box.innerHTML = `
             <div class="pl-info__name">${esc(d.name)}</div>
-            ${row('Taken', taken + (d.taken_from === 'file' ? ' (file date)' : ''))}
-            ${row('Camera', cam)}${row('Lens', d.lens)}${row('Exposure', shot)}
-            ${row('Size', d.width && d.height ? `${d.width} × ${d.height}` + (d.file_size ? ` · ${window.formatBytes ? window.formatBytes(d.file_size) : d.file_size}` : '') : '')}
-            ${row('Place', d.lat !== undefined && d.lat !== null ? `${(+d.lat).toFixed(4)}, ${(+d.lon).toFixed(4)}` : '')}
-            ${row('Live Photo', d.live ? baseName(d.live) : '')}
-            ${row('Folder', (d.path || '').replace(/[\\/][^\\/]*$/, ''))}
+            ${window.photoInfoRows(d)}
             <div class="pl-info__head">People</div>${people || '<div class="pl-info__empty">No indexed matches. Check the gallery index or run recognition.</div>'}
             ${d.gallery_mapping_error ? `<div class="pl-info__empty">Gallery mapping unavailable: ${esc(d.gallery_mapping_error)}</div>` : ''}
             ${(d.people || []).some(p => p.identity_id && !p.gallery) ? '<div class="pl-info__empty">Some gallery paths are not configured in the gateway; corrections are unavailable.</div>' : ''}`;
@@ -1173,6 +1243,22 @@
         .pl-person:hover .pl-person__face { outline: 2px solid var(--vault-accent); }
         .pl-person__name { font-size: 12px; color: var(--vault-text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .pl-person__count { font-size: 10px; color: var(--vault-slate); font-family: var(--font-mono); }
+        .pl-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 18px; border-bottom: 1px solid var(--vault-border); }
+        .pl-filters__label, .pl-filters__date, .pl-filters__count { font-size: 11px; color: var(--vault-slate); font-family: var(--font-mono); }
+        .pl-filters__date { display: inline-flex; align-items: center; gap: 5px; }
+        .pl-filters__count { margin-left: auto; }
+        .pl-filters select.pl-input { max-width: 240px; }
+        .pl-filters .pl-input { color-scheme: dark; min-height: 32px; box-sizing: border-box; }
+        .pl-dialog { background: var(--vault-console-surface, #13101c); color: var(--vault-text); border: 1px solid var(--vault-border); border-radius: 8px; padding: 18px; min-width: 360px; max-width: min(560px, 92vw); }
+        .pl-dialog::backdrop { background: rgba(0,0,0,.6); }
+        .pl-dialog h3 { margin: 0 0 12px; font-size: 15px; }
+        .pl-dialog .pl-seg button { min-height: 32px; min-width: 64px; }
+        .pl-dialog__hint { font-size: 12px; color: var(--vault-slate); margin: 10px 0; }
+        .pl-dialog__head { font-size: 10px; color: var(--vault-slate); font-family: var(--font-mono); text-transform: uppercase; margin: 14px 0 6px; }
+        .pl-dialog__list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+        .pl-dialog__list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; font-size: 12px; border-bottom: 1px solid var(--vault-border); }
+        .pl-dialog__list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pl-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
         .pl-info { width: 0; overflow: hidden; border-left: 1px solid transparent; box-sizing: border-box; }
         .pl-info.is-open { width: 300px; border-left-color: var(--vault-border); padding: 14px; overflow-y: auto; }
         .pl-info__name { font-weight: 600; color: var(--vault-text); margin-bottom: 10px; word-break: break-all; font-size: 13px; }
@@ -1225,6 +1311,14 @@
     window.renderAlbums = render;
     window.renderPhotosLibrary = render;
     window.reloadPhotosLibrary = () => { renderSide(); reload(); };
+    window.photosContentChanged = () => {
+        S.folders = null;                       // the folder list hides the SFW folders
+        S.scrollPos = {};
+        if (S.view === 'person' && !galleries().some(g => g.id === S.person?.gallery)) S.view = 'people';
+        S.people = []; S.peopleTotal = null;
+        renderSide();
+        reload();
+    };
     window.refreshPhotosLanguage = () => {
         const scroll = document.getElementById('pl-scroll');
         const top = scroll?.scrollTop || 0;
