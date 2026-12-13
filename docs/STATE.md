@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 12 Dec 2026 23:55 (Claude Opus 5.5, Clopeux-Desktop: SFW switch and plan phase 2 in the app)
+Last updated: Sun, 13 Dec 2026 00:45 (Claude Opus 5.5, Clopeux-Desktop: SFW from the tag-images sidecars)
 
 ## Mandate
 
@@ -31,20 +31,19 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## In flight
 
-- **This PR (0.4.0, branch `claude/sfw-and-filters`, operator merges):** Content switch (SFW / NSFW) like vault-raggae's
-  catalog app, SFW by default; plan phase 2 in the app (filter chips: camera, lens, location, from / to month; the
-  viewer's Info panel, `I`). SFW is enforced in the main process (`src/sfw.js`): hidden folders go out as `skip`,
-  anything under them that comes back anyway is dropped (the live servers ignore `skip` until vault-raggae#239 merges,
-  so until then the timeline's counts still include hidden photos, but no hidden picture is shown), the NSFW People
-  galleries (`amd`, `gallery`) are refused, and the folder list and offline scan skip them. Also fixes a grid that kept
-  the old tiles when a reload's first page had as many tiles as the last one (`loadMore` appended).
-  On the PC: `nsfwFolders` set Sat 12 Dec 23:50 to three folders under `F:\Photos\I-drive` (old file kept as
-  `settings.json.bak-20261212-sfw`): SFW shows 4,490 of 21,786 photos, none from those folders (checked live, with
-  raggae-read from #239 on a spare port).
-- **vault-raggae#239 (v0.66.0, michael merges):** `skip`, `make` / `model` / `lens` / `from` / `to` / `gps` on
+- **This PR (0.4.0, branch `claude/sfw-and-filters`):** Content switch (SFW / NSFW) like vault-raggae's catalog app,
+  SFW by default; plan phase 2 in the app (filter chips: camera, lens, location, from / to month; the viewer's Info
+  panel, `I`). SFW needs no setup (operator, Sun 13 Dec): only pictures `vw tag-images` tagged safe in their JSON
+  sidecar are shown. Library, timeline and filters ask the servers for `sfw=1`; a person's photos and a photo's details
+  tagged nude are dropped; the offline scan reads the sidecars itself (`src/sfw.js`, the same rule as vault-raggae
+  `photos.nsfw_of`); the NSFW People galleries (`amd` = People, `gallery` = Performers) are refused. Not tagged yet =
+  hidden in SFW until the daily runnable **Photos Tag** (`vw tag-images F:\Photos -SkipDedupe`, nothing moved) reaches
+  it; Media Watch reads the new flags within the hour. Also fixes a grid that kept the old tiles when a reload's first
+  page had as many tiles as the last one (`loadMore` appended). The `nsfwFolders` setting of the first version is gone.
+- **vault-raggae#239 (v0.66.0):** `sfw`, `make` / `model` / `lens` / `from` / `to` / `gps` on
   `/v1/photos/library|timeline` and `GET /v1/photos/facets`, in raggae-read and the gateway. Live store: facets 420 ms
-  cold / 2 ms cached, a `skip` page 8-15 ms, a camera filter 33-45 ms. Until it is live, the filter row stays hidden
-  (no facets) and the reads fall back as today.
+  cold / 2 ms cached, a camera filter 33-45 ms. Until it is live, the filter row stays hidden
+  (no facets) and the reads fall back as today. vault-commander#43: the tagger reads HEIC and GIF (the iCloud photos).
 
 ## Next actions
 
@@ -63,9 +62,11 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> **6** -> 3 -
 
 ## Decisions on record
 
-- Sat, 12 Dec 2026, operator: an SFW / NSFW switch like vault-raggae's catalog app, SFW by default, so the adult
-  folders copied from I: don't mix with the family album. The folder list is a local setting (`nsfwFolders`), never
-  in this public repo; SFW also hides the People galleries raggae counts as NSFW (`amd`, `gallery`).
+- Sun, 13 Dec 2026, operator: SFW is decided by each picture's tag-images sidecar (NudeNet and pose models), one read
+  each; untagged pictures get tagged by a daily job on the Photos folders; no folder list for the user to keep.
+  Untagged = hidden in SFW (the safe side). Supersedes the `nsfwFolders` list of Sat 12 Dec.
+- Sat, 12 Dec 2026, operator: an SFW / NSFW switch like vault-raggae's catalog app, SFW by default, so adult pictures
+  don't mix with the family album; SFW also hides the People galleries raggae counts as NSFW (`amd`, `gallery`).
 
 - Sat, 12 Dec 2026, operator (interview): read path = raggae-read photo routes, gateway as fallback, folder scan last;
   features = EXIF filters / info, places + offline map, album content search, duplicates for **manual review only**

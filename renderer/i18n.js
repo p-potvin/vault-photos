@@ -5,7 +5,7 @@
         'Choose photo folder': 'Choisir un dossier de photos', 'Choose photo folders': 'Choisir des dossiers de photos', Navigation: 'Navigation',
         Library: 'Bibliothèque', People: 'Personnes', 'My Albums': 'Mes albums', Folders: 'Dossiers',
         Years: 'Années', Months: 'Mois', Days: 'Jours', 'All Photos': 'Toutes les photos',
-        Models: 'Modèles', Gallery: 'Galerie', Celebrities: 'Célébrités', 'Show all': 'Tout afficher',
+        Performers: 'Interprètes', Gallery: 'Galerie', Celebrities: 'Célébrités', 'Show all': 'Tout afficher',
         'Search people…': 'Rechercher des personnes…', 'No albums yet': 'Aucun album',
         'No subfolders': 'Aucun sous-dossier', 'Choose a photo folder in Settings': 'Choisissez un dossier de photos',
         'Choose photo folders above.': 'Choisissez des dossiers de photos ci-dessus.',
@@ -35,10 +35,9 @@
         ISO: 'ISO', Aperture: 'Ouverture', Shutter: 'Vitesse', 'Focal length': 'Focale',
         Filters: 'Filtres', 'All cameras': 'Tous les appareils', 'All lenses': 'Tous les objectifs',
         'Any location': 'Tous les lieux', From: 'Du', To: 'Au', 'Clear filters': 'Effacer les filtres',
-        Location: 'Lieu', Content: 'Contenu', 'Hidden in SFW': 'Masqués en mode SFW', 'Add folders…': 'Ajouter des dossiers…',
-        Remove: 'Retirer', 'No folders yet.': 'Aucun dossier.', 'NSFW shows everything.': 'NSFW affiche tout.',
-        'SFW hides the folders below and the Models and Gallery people.':
-            'SFW masque les dossiers ci-dessous et les personnes des galeries Modèles et Galerie.',
+        Location: 'Lieu', Content: 'Contenu', 'NSFW shows everything.': 'NSFW affiche tout.',
+        'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.':
+            'SFW n’affiche que les photos marquées sûres et masque les galeries Personnes et Interprètes. Les nouvelles photos apparaissent une fois traitées par le marquage quotidien.',
         'Content: SFW': 'Contenu : SFW', 'Content: NSFW': 'Contenu : NSFW', 'Photo details': 'Détails de la photo',
         'Catalog offline: file date only.': 'Catalogue hors ligne : date du fichier seulement.',
         'Catalog offline: filters need the catalog; showing the folders on disk, by file date.':

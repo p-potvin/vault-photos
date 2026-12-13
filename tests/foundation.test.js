@@ -4,24 +4,40 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { Gateway, gatewayUrl, GatewayError, READ_BACKOFF_MS } = require('../src/gateway');
 const { boxesForPerson, frameImage, zoomAt, mapBox } = require('../src/framing');
 
-test('SFW is the default and hides its folders and the NSFW galleries', () => {
+test('SFW is the default: the tag-images sidecar decides, and the NSFW galleries are hidden', async () => {
     const sfw = require('../src/sfw');
-    const settings = { nsfwFolders: ['F:\\Photos\\Hidden\\', '', 'f:/photos/hidden', 'G:\\Other'] };
     assert.equal(sfw.isSfw({}), true);
-    assert.deepEqual(sfw.hiddenFolders(settings), ['F:\\Photos\\Hidden', 'G:\\Other']);
-    assert.deepEqual(sfw.hiddenFolders({ ...settings, photosSfw: false }), []);
-    const hidden = sfw.hiddenFolders(settings);
-    assert.equal(sfw.isHidden('F:\\Photos\\Hidden\\a.jpg', hidden), true);
-    assert.equal(sfw.isHidden('f:\\PHOTOS\\hidden', hidden), true);
-    assert.equal(sfw.isHidden('F:\\Photos\\Hidden copy\\a.jpg', hidden), false, 'a sibling with the same prefix stays');
-    assert.equal(sfw.isHidden('F:\\Photos\\Family\\a.jpg', hidden), false);
+    assert.equal(sfw.isSfw({ photosSfw: false }), false);
     assert.equal(sfw.galleryHidden('amd', {}), true);
     assert.equal(sfw.galleryHidden('celebrities', {}), false);
     assert.equal(sfw.galleryHidden('gallery', { photosSfw: false }), false);
+    // vault-raggae photos.nsfw_of
+    assert.equal(sfw.nsfwOf({ NSFW: 'nude', tags: [] }), 1);
+    assert.equal(sfw.nsfwOf({ NSFW: 'non-nude', tags: [] }), 0);
+    assert.equal(sfw.nsfwOf({ NSFW: null, tags: [] }), 0, 'nobody in it');
+    assert.equal(sfw.nsfwOf({ NSFW: null, tags: [], details: { nsfw_detections: [{ class: 'BUTTOCKS_EXPOSED', score: 0.4 }] } }), 1, 'uncertain');
+    assert.equal(sfw.nsfwOf({ NSFW: 'nude' }), null, 'never tagged');
+    assert.equal(sfw.nsfwOf(undefined), null);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-sidecar-'));
+    try {
+        const write = (name, body) => fs.writeFileSync(path.join(dir, name), typeof body === 'string' ? body : JSON.stringify(body));
+        write('a.jpg', 'x'); write('a.jpg.json', { image: { NSFW: 'nude', tags: [] } });
+        write('b.png', 'x'); write('b.json', { image: { NSFW: 'non-nude', tags: [] } });        // stem form
+        write('c.jpg', 'x'); write('c.mp4', 'x'); write('c.json', { image: { NSFW: 'non-nude', tags: [] } }); // ambiguous stem
+        write('d.heic', 'x'); write('d.heic.json', 'not json');
+        assert.equal(await sfw.nsfwOfFile(path.join(dir, 'a.jpg')), 1);
+        assert.equal(await sfw.nsfwOfFile(path.join(dir, 'b.png')), 0);
+        assert.equal(await sfw.nsfwOfFile(path.join(dir, 'c.jpg')), null, 'a stem sidecar shared with a video belongs to neither');
+        assert.equal(await sfw.nsfwOfFile(path.join(dir, 'd.heic')), null);
+        assert.equal(await sfw.nsfwOfFile(path.join(dir, 'missing.jpg')), null);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test('only loopback and tailnet origins are accepted', () => {

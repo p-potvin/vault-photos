@@ -107,27 +107,23 @@ async function applyContentSettings() {
     syncContentButton();
     if (window.photosContentChanged) window.photosContentChanged();
 }
-/** Content: SFW / NSFW, and the folders SFW hides (kept in this PC's settings, never in the repo). */
+/** Content: SFW / NSFW. SFW shows only pictures their tag-images sidecar calls safe: nothing to set up. */
 window.openContentSettings = () => {
     const dialog = document.createElement('dialog');
     dialog.className = 'pl-dialog';
     dialog.setAttribute('aria-labelledby', 'content-title');
     const render = () => {
         const sfw = window.photosSfw();
-        const folders = window.appSettings.nsfwFolders || [];
         dialog.innerHTML = `
             <h3 id="content-title">Content</h3>
             <div class="pl-seg" role="radiogroup" aria-label="Content">
               <button type="button" role="radio" aria-checked="${sfw}" class="${sfw ? 'is-on' : ''}" data-mode="sfw">SFW</button>
               <button type="button" role="radio" aria-checked="${!sfw}" class="${sfw ? '' : 'is-on'}" data-mode="nsfw">NSFW</button>
             </div>
-            <p class="pl-dialog__hint">${sfw ? 'SFW hides the folders below and the Models and Gallery people.' : 'NSFW shows everything.'}</p>
-            <div class="pl-dialog__head">Hidden in SFW</div>
-            <ul class="pl-dialog__list">${folders.map((f, i) => `<li><span title="${escText(f)}">${escText(f)}</span>
-              <button type="button" class="pl-link" data-remove="${i}" aria-label="Remove ${escText(f)}">Remove</button></li>`).join('')
-              || '<li class="pl-dialog__hint">No folders yet.</li>'}</ul>
+            <p class="pl-dialog__hint">${sfw
+                ? 'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.'
+                : 'NSFW shows everything.'}</p>
             <div class="pl-dialog__actions">
-              <button type="button" class="pl-btn" data-add>Add folders…</button>
               <button type="button" class="pl-btn" data-close>Close</button>
             </div>`;
         dialog.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', async () => {
@@ -136,21 +132,6 @@ window.openContentSettings = () => {
             render();
             dialog.querySelector(`[data-mode="${b.dataset.mode}"]`).focus();
         }));
-        dialog.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
-            window.appSettings.nsfwFolders = folders.filter((_, i) => i !== Number(b.dataset.remove));
-            await applyContentSettings();
-            render();
-            dialog.querySelector('[data-add]').focus();
-        }));
-        dialog.querySelector('[data-add]').addEventListener('click', async () => {
-            const picked = await window.electronAPI.chooseFolder();
-            if (!picked?.length) return;
-            const known = new Set(folders.map(f => f.toLowerCase()));
-            window.appSettings.nsfwFolders = [...folders, ...picked.filter(f => !known.has(f.toLowerCase()))];
-            await applyContentSettings();
-            render();
-            dialog.querySelector('[data-add]').focus();
-        });
         dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
     };
     render();

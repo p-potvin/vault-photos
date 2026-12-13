@@ -17,7 +17,7 @@
     const GW = (window.electronAPI && window.electronAPI.raggaeUrl) || 'http://127.0.0.1:8750';   // RAGGAE_URL
     const PAGE = 300;
     const PEOPLE_PAGE = 120;
-    const GALLERIES = [{ id: 'amd', label: 'Models', nsfw: true }, { id: 'gallery', label: 'Gallery', nsfw: true },
+    const GALLERIES = [{ id: 'amd', label: 'People', nsfw: true }, { id: 'gallery', label: 'Performers', nsfw: true },
         { id: 'celebrities', label: 'Celebrities' }];
     /** The People galleries the content switch allows (src/sfw.js refuses the others in the main process too). */
     const galleries = () => GALLERIES.filter(g => !g.nsfw || (window.photosSfw && !window.photosSfw()));

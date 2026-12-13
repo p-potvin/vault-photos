@@ -52,7 +52,7 @@ test('library and people navigation run in the standalone Electron shell', { tim
     const png = fixturePng();
     fs.writeFileSync(image, png);
     fs.writeFileSync(unsupported, 'not a supported image');
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir], photosSfw: false })); // NSFW: covers the Models and Gallery people
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir], photosSfw: false })); // NSFW: covers the People and Performers galleries
     const photo = { vw_id: id, path: image, taken: '2026-01-01T10:00:00', width: 3, height: 3 };
     const calls = [];
     let conversions = 0;
@@ -302,7 +302,7 @@ test('library and people navigation run in the standalone Electron shell', { tim
     }
 });
 
-test('SFW hides its folders and galleries by default; filters and the viewer info panel', { timeout: 60000 }, async () => {
+test('SFW asks for safe photos only and hides the NSFW galleries; filters and the viewer info panel', { timeout: 60000 }, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-sfw-'));
     const photos = path.join(dir, 'photos');           // not the profile folder: Electron writes its caches there
     const hidden = path.join(photos, 'Hidden');
@@ -316,10 +316,10 @@ test('SFW hides its folders and galleries by default; filters and the viewer inf
     fs.writeFileSync(secret, png);
     const extra = path.join(family, 'extra.png');
     fs.writeFileSync(extra, png);
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [photos], nsfwFolders: [hidden] }));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [photos] }));
     const items = [
         { vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FA1', path: shown, taken: '2025-06-01T10:00:00', taken_from: 'exif', width: 3, height: 3 },
-        // a server that predates `skip` sends this anyway: the app drops it
+        // tagged nude: the servers leave it out of `sfw=1` reads
         { vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FA2', path: secret, taken: '2025-05-01T10:00:00', taken_from: 'exif', width: 3, height: 3 },
         { vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FA3', path: extra, taken: '2025-04-01T10:00:00', taken_from: 'file', width: 3, height: 3 },
     ];
@@ -331,7 +331,8 @@ test('SFW hides its folders and galleries by default; filters and the viewer inf
         if (url.pathname === '/v1/img') { res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return; }
         if (url.pathname === '/v1/photos/library') {
             const model = url.searchParams.get('model');
-            body = { items: model ? items.slice(0, 1) : items, next: null };
+            const safe = items.filter(item => url.searchParams.get('sfw') !== '1' || item.path !== secret);
+            body = { items: model ? safe.slice(0, 1) : safe, next: null };
         } else if (url.pathname === '/v1/photos/facets') {
             body = { total: 2, cameras: [{ make: 'Canon', model: 'EOS R6', count: 1 }, { make: 'Apple', model: 'iPhone 12', count: 1 }],
                 lenses: [{ lens: 'RF 35mm', count: 1 }], gps: { with: 1, without: 1 }, years: [{ year: '2025', count: 2 }] };
@@ -354,11 +355,11 @@ test('SFW hides its folders and galleries by default; filters and the viewer inf
         page.on('pageerror', error => errors.push(error.message));
         await page.waitForSelector('.pl-tile.is-loaded');
         assert.equal(await page.locator('#content-mode').textContent(), 'SFW', 'SFW is the default');
-        assert.equal(await page.locator('.pl-tile').count(), 2, 'the hidden folder is dropped even if the server sends it');
+        assert.equal(await page.locator('.pl-tile').count(), 2);
         const library = queries.find(q => q.route === '/v1/photos/library');
-        assert.equal(library.query.skip, hidden, 'the hidden folders are sent as skip');
-        assert.equal(queries.find(q => q.route === '/v1/photos/facets').query.skip, hidden);
-        assert.deepEqual(await page.locator('.pl-side__name').allTextContents(), ['Library', 'People', 'Family'], 'the hidden folder is not listed');
+        assert.equal(library.query.sfw, '1', 'SFW asks the servers for safe photos only');
+        assert.equal(queries.find(q => q.route === '/v1/photos/facets').query.sfw, '1');
+        assert.deepEqual(await page.locator('.pl-side__name').allTextContents(), ['Library', 'People', 'Family', 'Hidden'], 'no folder setup');
 
         // filters: facets fill the chips; picking a camera narrows the read
         await page.waitForSelector('#pl-f-camera option:nth-child(3)', { state: 'attached' });
@@ -397,12 +398,13 @@ test('SFW hides its folders and galleries by default; filters and the viewer inf
         await page.click('[data-key="library"]');
         await page.click('#content-mode');
         await page.waitForSelector('dialog.pl-dialog');
-        assert.match(await page.locator('dialog.pl-dialog').innerText(), /Hidden/);
+        assert.match(await page.locator('dialog.pl-dialog').innerText(), /tagged safe/);
+        assert.equal(await page.locator('dialog [data-add]').count(), 0, 'no folders to pick');
         await assertAccessible(page);
         await page.click('[data-mode="nsfw"]');
         await page.click('dialog [data-close]');
         await page.waitForFunction(() => document.querySelectorAll('.pl-tile').length === 3);
-        assert.equal(queries.filter(q => q.route === '/v1/photos/library').at(-1).query.skip, undefined);
+        assert.equal(queries.filter(q => q.route === '/v1/photos/library').at(-1).query.sfw, undefined);
         assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).photosSfw, false);
         assert.equal(await page.locator('#content-mode').textContent(), 'NSFW');
         assert.deepEqual(errors, []);
@@ -423,6 +425,13 @@ test('offline library scans local folders and retains date navigation', { timeou
     fs.writeFileSync(nestedImage, fs.readFileSync(image));
     fs.utimesSync(image, new Date('2026-12-10T12:00:00Z'), new Date('2026-12-10T12:00:00Z'));
     fs.utimesSync(nestedImage, new Date('2026-11-10T12:00:00Z'), new Date('2026-11-10T12:00:00Z'));
+    // SFW offline reads the tag-images sidecars too: tagged safe is shown, nude or not tagged yet is not
+    const tagged = (file, flag) => fs.writeFileSync(`${file}.json`, JSON.stringify({ image: { NSFW: flag, tags: [] } }));
+    tagged(image, 'non-nude');
+    tagged(nestedImage, null);
+    fs.writeFileSync(path.join(dir, 'untagged.png'), fs.readFileSync(image));
+    fs.writeFileSync(path.join(dir, 'nude.png'), fs.readFileSync(image));
+    tagged(path.join(dir, 'nude.png'), 'nude');
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ photoRoots: [dir, nested] }));
     const server = http.createServer();
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -437,7 +446,7 @@ test('offline library scans local folders and retains date navigation', { timeou
         const page = await app.firstWindow();
         await page.waitForSelector('.pl-tile');
         assert.match(await page.locator('#pl-note').textContent(), /offline/i);
-        assert.equal(await page.locator('.pl-tile').count(), 2, 'overlapping roots scan each file once');
+        assert.equal(await page.locator('.pl-tile').count(), 2, 'overlapping roots scan each file once; SFW drops the nude and the untagged');
         await page.click('[data-zoom="years"]');
         await page.waitForSelector('[data-period="2026"]');
         await page.click('[data-period="2026"]');

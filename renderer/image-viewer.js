@@ -373,8 +373,8 @@
                     <div class="iv-recognize-group">
                         <select id="iv-gallery" aria-label="Recognition gallery">
                             <option value="">Choose gallery</option>
-                            <option value="amd">Models</option>
-                            <option value="gallery">Gallery</option>
+                            <option value="amd">People</option>
+                            <option value="gallery">Performers</option>
                             <option value="celebrities">Celebrities</option>
                         </select>
                         <button class="iv-tool-btn" id="iv-recognize">
