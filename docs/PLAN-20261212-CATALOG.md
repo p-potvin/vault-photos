@@ -46,9 +46,12 @@ Each phase is one PR per repo it touches. vault-raggae PRs follow that repo's AG
 
 ### 0. Real album in the catalog (vault-raggae; vault-photos settings)
 
-1. Add `%USERPROFILE%\Pictures\iCloud Photos` to the media index and set `PHOTO_ROOTS` to it in place of `I:\`.
-2. Index it once, then read EXIF: `python -m app.photos exif --roots "<album>" --execute` (2.2k files, minutes,
-   CPU only).
+1. C: is never scanned (operator, Wed 21 Oct 2026), so the album is copied to `G:\Photos\iCloud Photos` (operator,
+   Sat, 12 Dec 2026: like `G:\Music`, everything in `G:\Photos` is picked up). The source files are iCloud
+   placeholders, so the first copy downloads about 12.5 GB. `G:\` is already a media root.
+2. vault-raggae#236: `PHOTO_ROOTS` defaults to `G:\Photos` (was `I:\`). After it merges, the hourly Media
+   Watch reads EXIF there, or run `python -m app.photos exif --execute` once. The app's `photoRoots` setting moves to
+   `G:\Photos`.
 3. In vault-photos, a first-run hint when a saved root is on a drive raggae lists as offline or test-only, instead of
    silently scanning it.
 
