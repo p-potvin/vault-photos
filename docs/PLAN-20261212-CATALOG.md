@@ -159,15 +159,13 @@ reads its `face_crops` rows; any other picture is run through antelopev2 once an
 opens in the viewer or the editor, in the background: the picture shows at once and the face tools light up when
 the answer comes (about 50-100 ms on the 3060).
 
-**Where the vectors live — open question for the operator.** The words say "vault-photos' db", but vault-photos has
-no database of its own (it reads raggae), and `AGENTS.md` says the app never stores face data and face recognition
-runs only when the user asks. Recommended: a new gateway store (`photo-faces.db`, registered in raggae's
-`app/stores.py`, keyed by `vw_id` + face index, vectors as 2 KB blobs), tailnet only like the galleries. The app
-holds nothing; opening a picture computes and stores vectors and landmarks but **matches nobody**: naming people
-stays the People action the user asks for. That keeps the hard rule's intent. Storing vectors for the family album
-is still biometric data on disk, so the operator decides (a) this store and (b) whether "on open" is enough
-consent or the face tools need a first click. vault-raggae is michael's: a new store is an addition (done, then
-flagged), but it is his merge.
+**Where the vectors live** (operator, Sun, 13 Dec 2026: the stores do save face data; `AGENTS.md`'s old line
+saying the app never stores it was outdated and is corrected). They are saved when a picture opens, with no extra
+click. vault-photos has no database of its own (it reads raggae), so "vault-photos' db" is a gateway store for the
+app's faces: `photo-faces.db`, registered in raggae's `app/stores.py`, keyed by `vw_id` + face index (box, 5 and 106
+points, 512 float32 as a 2 KB blob, score, measured size, model contract), tailnet only like the galleries. Naming
+people stays a separate step (People / `/v1/faces/who`): computing a vector matches nobody by itself. vault-raggae
+is michael's: a new store is an addition (done, then flagged), and his merge.
 
 **9b. Model-free touch-ups (no AI model; landmarks only).** Found in ColONEL-KFC, reusable as they are (numpy +
 OpenCV; the gateway imports them from KFC's checkout, as it already borrows KFC's torch, rather than copying them):
@@ -226,7 +224,7 @@ The operator's words (Sun, 13 Dec 2026):
 
 0 → 1 → 2 → 6 (info panel) → 3 → 4 → 5 → 7 → 9 → 8 → 10. Phase 0 blocks everything; phase 1 is the read path every
 later route is added to; 2 and 6 are cheap and visible; 3-5 need data jobs in raggae; 9 builds on the editor (7)
-and waits on the operator's answer about where face vectors are kept; 8 waits on the operator; 10 is low priority.
+(9a adds a store in vault-raggae); 8 waits on the operator; 10 is low priority.
 9b's model-free touch-ups could move ahead of 4-5 if the operator wants them sooner (they need only 9a).
 
 ## Appendix A. Face restorers and upscalers (Hugging Face, checked Sun, 13 Dec 2026)

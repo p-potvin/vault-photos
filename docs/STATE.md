@@ -59,12 +59,12 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> **3** -
    refused as a protected path).
 ## Operator asks
 
-- Plan phase 9 (face-aware retouching, added Sun 13 Dec): where face vectors and landmarks are kept. Recommended: a
-  gateway store (`photo-faces.db`), nothing in the app, nobody matched unless asked (keeps `AGENTS.md`'s rule); and
-  whether opening a picture is enough to compute them or the face tools wait for a first click.
+- None open.
 
 ## Decisions on record
 
+- Sun, 13 Dec 2026, operator: the stores do save face data (the old "app never stores face data" rule was
+  outdated). Plan phase 9: faces of a picture (512-D vectors + 106 landmarks) are computed and saved when it opens.
 - Sun, 13 Dec 2026, operator: SFW is decided by each picture's tag-images sidecar (NudeNet and pose models), one read
   each; untagged pictures get tagged by a daily job on the Photos folders; no folder list for the user to keep.
   Untagged = hidden in SFW (the safe side). Supersedes the `nsfwFolders` list of Sat 12 Dec.
