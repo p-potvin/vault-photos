@@ -8,6 +8,7 @@ const { promisify } = require('node:util');
 const { randomUUID } = require('node:crypto');
 const os = require('node:os');
 const { Gateway, GatewayError } = require('./src/gateway');
+const sfw = require('./src/sfw');
 const raggaeOps = require('./src/raggae-ops');
 
 const execFileAsync = promisify(execFile);
@@ -39,16 +40,25 @@ function galleryRoots() {
     return galleryRootsPromise;
 }
 
+// The settings as last read or saved: the SFW switch below reads them on every photo read.
+let currentSettings = null;
+
 async function loadSettings() {
     try {
-        return JSON.parse(await fs.readFile(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
+        currentSettings = JSON.parse(await fs.readFile(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
     } catch (error) {
-        if (error.code === 'ENOENT') return {};
-        throw error;
+        if (error.code !== 'ENOENT') throw error;
+        currentSettings = {};
     }
+    return currentSettings;
+}
+
+async function settingsNow() {
+    return currentSettings || loadSettings();
 }
 
 function saveSettings(settings) {
+    currentSettings = settings && typeof settings === 'object' ? settings : {};
     const operation = settingsQueue.then(async () => {
         const file = path.join(app.getPath('userData'), 'settings.json');
         const temp = `${file}.tmp`;
@@ -61,15 +71,37 @@ function saveSettings(settings) {
     return operation;
 }
 
-function photoGet(route, params) {
-    if (route === '/v1/photos/library') return gateway.library(params);
-    if (route === '/v1/photos/timeline') return gateway.timeline(params);
-    if (route === '/v1/identities') return gateway.identities(params.gallery, params);
+const HIDDEN_IN_SFW = 'Hidden in SFW mode';
+
+/** A photo read as the SFW switch allows it: the library, timeline and filters are asked for `sfw=1` (only pictures
+ *  their tag-images sidecar calls safe); a person's photos and a photo's details tagged nude are dropped; the NSFW
+ *  People galleries are refused. */
+async function photoGet(route, params) {
+    const safeOnly = sfw.isSfw(await settingsNow());
+    const scoped = safeOnly ? { ...params, sfw: 1 } : params;
+    if (route === '/v1/photos/library') return gateway.library(scoped);
+    if (route === '/v1/photos/timeline') return gateway.timeline(scoped);
+    if (route === '/v1/photos/facets') return gateway.facets(scoped);
+    if (route === '/v1/identities') {
+        if (sfw.galleryHidden(params.gallery, await settingsNow())) throw new GatewayError(HIDDEN_IN_SFW, 403, true);
+        return gateway.identities(params.gallery, params);
+    }
     if (route === '/v1/media/by-path') return gateway.mediaByPath(params.path);
     let match = /^\/v1\/photos\/person\/([a-z]+)\/(\d+)$/.exec(route);
-    if (match) return gateway.personPhotos(match[1], Number(match[2]), params);
+    if (match) {
+        if (sfw.galleryHidden(match[1], await settingsNow())) throw new GatewayError(HIDDEN_IN_SFW, 403, true);
+        const page = await gateway.personPhotos(match[1], Number(match[2]), params);
+        if (safeOnly && page?.items) {
+            const flags = await Promise.all(page.items.map(item => sfw.nsfwOfFile(item.path)));
+            page.items = page.items.filter((_, i) => flags[i] !== 1);
+        }
+        return page;
+    }
     match = /^\/v1\/photos\/([0-9A-HJKMNP-TV-Z]{26})$/.exec(route);
     if (match) return gateway.photo(match[1]).then(async photo => {
+        if (safeOnly && (photo.nsfw === 1 || (photo.nsfw === undefined && await sfw.nsfwOfFile(photo.path) === 1))) {
+            throw new GatewayError(HIDDEN_IN_SFW, 403, true);
+        }
         if (!photo.people?.length) return photo;
         try {
             const roots = await galleryRoots();
@@ -98,6 +130,7 @@ function registerIpc() {
         }
     });
     ipcMain.handle('gateway:request', async (_event, gallery, id, request) => {
+        if (sfw.galleryHidden(gallery, await settingsNow())) return { error: HIDDEN_IN_SFW };
         try { return await gateway.requestIdentity(gallery, id, request); }
         catch (error) { return { error: error.message }; }
     });
@@ -105,6 +138,7 @@ function registerIpc() {
         if (!(pixels instanceof Uint8Array) || !pixels.length || pixels.length > 15 * 1024 * 1024) {
             throw new Error('Recognition image must be between 1 byte and 15 MiB');
         }
+        if (sfw.galleryHidden(gallery, await settingsNow())) throw new Error(HIDDEN_IN_SFW);
         return gateway.recognize(gallery, Buffer.from(pixels));
     });
     ipcMain.handle('gateway:image', (_event, file) => gateway.image(file));
@@ -124,8 +158,9 @@ function registerIpc() {
         for (const root of roots) {
             try {
                 for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+                    const folder = path.join(root, entry.name);
                     if (entry.isDirectory() && !entry.name.startsWith('.') && !entry.name.startsWith('$')) {
-                        folders.push({ name: entry.name, path: path.join(root, entry.name) });
+                        folders.push({ name: entry.name, path: folder });
                     }
                 }
             } catch (error) { console.error(`Cannot list ${root}:`, error); }
@@ -133,7 +168,10 @@ function registerIpc() {
         return folders.sort((a, b) => a.name.localeCompare(b.name));
     });
     ipcMain.handle('folder:scan', async (_event, roots, showAll) => {
+        // SFW: only pictures their tag-images sidecar calls safe, as the servers' `sfw=1`
+        const safeOnly = sfw.isSfw(await settingsNow());
         const items = [], errors = [], pending = [...roots];
+        let hidden = 0;
         const visited = new Set();
         const extensions = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif', '.avif', '.tiff', '.tif']);
         const excluded = new Set(['crops', 'yolotraining', 'loras_datasets', 'tubelab', '3d reconstruction', '3dgs-rooms-reconstruction', 'catalogs', 'vaultwares-studio-jobs']);
@@ -151,10 +189,13 @@ function registerIpc() {
                     const file = path.join(dir, entry.name);
                     if (entry.isDirectory()) {
                         const name = entry.name.toLowerCase();
-                        if (showAll || (!excluded.has(name) && !name.startsWith('comfyui'))) pending.push(file);
+                        if (showAll || (!excluded.has(name) && !name.startsWith('comfyui'))) {
+                            pending.push(file);
+                        }
                     }
                     else if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
                         try {
+                            if (safeOnly && await sfw.nsfwOfFile(file) !== 0) { hidden++; continue; }
                             const stat = await fs.stat(file);
                             items.push({ path: file, name: entry.name, type: 'image', mtime: stat.mtimeMs });
                         } catch (error) { errors.push(`${file}: ${error.message}`); }
@@ -162,7 +203,7 @@ function registerIpc() {
                 }
             } catch (error) { errors.push(`${dir}: ${error.message}`); }
         }
-        return { items, errors };
+        return { items, errors, hidden };
     });
     ipcMain.handle('file:show', (_event, file) => shell.showItemInFolder(path.resolve(file)));
     async function deleteFiles(files) {

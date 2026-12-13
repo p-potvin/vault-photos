@@ -56,6 +56,91 @@ window.photoBoxes = async item => {
     if (data.error) throw new Error(data.error);
     return window.PhotoFraming.boxesForPerson(data.people || [], item.selectedPerson || null);
 };
+// ── Photo details (the library's info panel and the viewer's) ──────────────
+const escText = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+/** The picture's catalog record merged over the grid item, or the item alone when the catalog can't say. */
+window.photoDetails = async item => {
+    const id = await window.findPhotoId(item);
+    if (!id) return { ...item };
+    const data = await window.electronAPI.photosGet(`/v1/photos/${id}`);
+    if (!data) throw new Error('gateway offline');
+    if (data.error) throw new Error(data.error);
+    return { ...item, ...data };
+};
+/** Camera as people say it: "Canon EOS R6", not "Canon Canon EOS R6". */
+window.cameraName = (make, model) => {
+    if (!model) return make || '';
+    return make && !model.toLowerCase().startsWith(make.toLowerCase().split(' ')[0]) ? `${make} ${model}` : model;
+};
+/** The rows every details panel shows (EXIF, size, place, Live Photo, folder); empty values are left out. */
+window.photoInfoRows = d => {
+    const row = (label, value) => (value || value === 0)
+        ? `<div class="pl-info__row"><span>${label}</span><b>${escText(value)}</b></div>` : '';
+    const taken = d.taken ? new Date(d.taken).toLocaleString(window.photoLocale(), { dateStyle: 'full', timeStyle: 'short' }) : '';
+    const source = { exif: 'from the camera', file: 'file date' }[d.taken_from];
+    const size = d.width && d.height
+        ? `${d.width} × ${d.height}` + (d.file_size ? ` · ${window.formatBytes ? window.formatBytes(d.file_size) : `${(d.file_size / 1048576).toFixed(1)} MB`}` : '')
+        : '';
+    const place = d.lat !== undefined && d.lat !== null ? `${(+d.lat).toFixed(4)}, ${(+d.lon).toFixed(4)}` : '';
+    return row('Taken', taken + (taken && source ? ` (${source})` : ''))
+        + row('Camera', window.cameraName(d.make, d.model)) + row('Lens', d.lens)
+        + row('ISO', d.iso) + row('Aperture', d.fnumber ? `ƒ/${d.fnumber}` : '')
+        + row('Shutter', d.exposure ? `${d.exposure} s` : '') + row('Focal length', d.focal ? `${Math.round(d.focal)} mm` : '')
+        + row('Size', size) + row('Place', place)
+        + row('Live Photo', d.live ? String(d.live).split(/[\\/]/).pop() : '')
+        + row('Folder', (d.path || '').replace(/[\\/][^\\/]*$/, ''));
+};
+
+// ── SFW / NSFW (vault-raggae's catalog app has the same switch; SFW by default) ─
+window.photosSfw = () => window.appSettings.photosSfw !== false;
+function syncContentButton() {
+    const button = el('content-mode');
+    if (!button) return;
+    const mode = window.photosSfw() ? 'SFW' : 'NSFW';
+    button.textContent = mode;
+    button.setAttribute('aria-label', `Content: ${mode}`);
+    button.title = `Content: ${mode}`;
+}
+async function applyContentSettings() {
+    await window.electronAPI.saveSettings(window.appSettings);
+    syncContentButton();
+    if (window.photosContentChanged) window.photosContentChanged();
+}
+/** Content: SFW / NSFW. SFW shows only pictures their tag-images sidecar calls safe: nothing to set up. */
+window.openContentSettings = () => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'pl-dialog';
+    dialog.setAttribute('aria-labelledby', 'content-title');
+    const render = () => {
+        const sfw = window.photosSfw();
+        dialog.innerHTML = `
+            <h3 id="content-title">Content</h3>
+            <div class="pl-seg" role="radiogroup" aria-label="Content">
+              <button type="button" role="radio" aria-checked="${sfw}" class="${sfw ? 'is-on' : ''}" data-mode="sfw">SFW</button>
+              <button type="button" role="radio" aria-checked="${!sfw}" class="${sfw ? '' : 'is-on'}" data-mode="nsfw">NSFW</button>
+            </div>
+            <p class="pl-dialog__hint">${sfw
+                ? 'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.'
+                : 'NSFW shows everything.'}</p>
+            <div class="pl-dialog__actions">
+              <button type="button" class="pl-btn" data-close>Close</button>
+            </div>`;
+        dialog.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', async () => {
+            window.appSettings.photosSfw = b.dataset.mode === 'sfw';
+            await applyContentSettings();
+            render();
+            dialog.querySelector(`[data-mode="${b.dataset.mode}"]`).focus();
+        }));
+        dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    };
+    render();
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => { dialog.remove(); el('content-mode').focus(); });
+    dialog.showModal();
+    dialog.querySelector('.is-on').focus();
+};
+
 window.isFavorite = file => (window.appSettings.favorites || []).includes(file);
 window.toggleFavorite = file => {
     const favorites = window.appSettings.favorites || (window.appSettings.favorites = []);
@@ -132,6 +217,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             try { await window.electronAPI.saveSettings(window.appSettings); }
             catch (error) { window.showToast(error.message); }
         });
+        syncContentButton();
+        el('content-mode').addEventListener('click', () => window.openContentSettings());
         window.vf.migrateLegacy();
         el('navigation-drawer').addEventListener('click', () => {
             const open = document.body.classList.toggle('navigation-open');
