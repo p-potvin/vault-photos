@@ -21,8 +21,8 @@ PC). The plan covers the library, the viewer and the editor.
 
 ## Where things stood (measured on Clopeux-Desktop, Sat, 12 Dec 2026)
 
-- `photo_meta` in `vw-media.db` has 20,848 rows, **all on `I:`**: the old failing disk, plugged in for tests only.
-  raggae's `config.PHOTO_ROOTS` is `I:\`, and the app's own `photoRoots` setting is `I:\FDrive\gallery`.
+- `photo_meta` in `vw-media.db` has 20,848 rows, all on `I:`. raggae's `config.PHOTO_ROOTS` is `I:\`, and the app's
+  own `photoRoots` setting is `I:\FDrive\gallery`.
 - The real album, `%USERPROFILE%\Pictures\iCloud Photos` (2,236 files), is **not in the media index at all**:
   no `media` rows, no `photo_meta`. Without phase 0, every feature below has nothing to show.
 - Query times on the gateway today: library page 75 ms (range scan on `photo_meta_path`, then a temp B-tree to
@@ -46,13 +46,14 @@ Each phase is one PR per repo it touches. vault-raggae PRs follow that repo's AG
 
 ### 0. Real album in the catalog (vault-raggae; vault-photos settings)
 
-1. C: is never scanned (operator, Wed 21 Oct 2026), so the album is copied to `G:\Photos\iCloud Photos` (operator,
-   Sat, 12 Dec 2026: like `G:\Music`, everything in `G:\Photos` is picked up). The source files are iCloud
-   placeholders, so the first copy downloads about 12.5 GB. `G:\` is already a media root.
-2. vault-raggae#236: `PHOTO_ROOTS` defaults to `G:\Photos` (was `I:\`). After it merges, the hourly Media
-   Watch reads EXIF there, or run `python -m app.photos exif --execute` once. The app's `photoRoots` setting moves to
-   `G:\Photos`.
-3. In vault-photos, a first-run hint when a saved root is on a drive raggae lists as offline or test-only, instead of
+1. Copies go to `F:\Photos` (operator, Sat, 12 Dec 2026: G: is filling up). `F:\Photos\iCloud Photos` is the album
+   from C: (never scanned, operator, Wed 21 Oct 2026; iCloud placeholders, so the copy downloads about 12.5 GB).
+   `F:\Photos\I-drive\...` holds the photos already in `photo_meta` on I:, filtered by `PHOTO_EXCLUDE`, with their
+   Live Photo clips. `F:\` is already a media root.
+2. vault-raggae#236: `PHOTO_ROOTS` defaults to `F:\Photos` (was `I:\`). After it merges, the hourly Media Watch
+   reads EXIF there, or run `python -m app.photos exif --execute` once. The app's `photoRoots` setting moves to
+   `F:\Photos`.
+3. In vault-photos, a first-run hint when a saved root is on a drive raggae lists as offline, instead of
    silently scanning it.
 
 Done when `/v1/photos/library?roots=<album>` returns the album, newest first.

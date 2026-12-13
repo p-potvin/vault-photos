@@ -30,9 +30,9 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> 4 -> 5 -> 7 -> 8.
 
-- **Data problem found (Sat, 12 Dec 2026):** every `photo_meta` row (20,848) is on `I:`, the old disk kept for tests;
+- **Data problem found (Sat, 12 Dec 2026):** every `photo_meta` row (20,848) is on `I:`;
   the real album `Pictures\iCloud Photos` (2,236 files) is not in the media index. The app's `photoRoots` setting on
-  the PC is `I:\FDrive\gallery`. Phase 0 fixes this.
+  the PC is `I:\FDrive\gallery`. Phase 0 (copies in `F:\Photos`, vault-raggae#236) fixes this.
 
 ## Operator asks
 
