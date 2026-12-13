@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 12 Dec 2026 16:10 (Claude, cloud session, Explorer look port)
+Last updated: Sat, 12 Dec 2026 21:30 (Claude Opus 5.5, Clopeux-Desktop: catalog plan written)
 
 ## Mandate
 
@@ -23,18 +23,27 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## In flight
 
-- None.
+- `docs/PLAN-20261212-CATALOG.md`: vault-photos on vault-raggae's catalogs, phases 0-8. Phase 0 (real album in
+  the catalog, in vault-raggae) is next.
 
 ## Next actions
 
-- None planned. The repo has no plan or TODO docs and no TODOs in the code (survey, Sat, 12 Dec 2026).
+Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> 4 -> 5 -> 7 -> 8.
+
+- **Data problem found (Sat, 12 Dec 2026):** every `photo_meta` row (20,848) is on `I:`, the old disk kept for tests;
+  the real album `Pictures\iCloud Photos` (2,236 files) is not in the media index. The app's `photoRoots` setting on
+  the PC is `I:\FDrive\gallery`. Phase 0 fixes this.
 
 ## Operator asks
 
-- Whether vault-explorer's Photos tab can now be removed (asked through the plans-watchdog channel, Sat, 12 Dec
-  2026). He asked that it stay until vault-photos looks at least as good.
+- None open.
 
 ## Decisions on record
+
+- Sat, 12 Dec 2026, operator (interview): read path = raggae-read photo routes, gateway as fallback, folder scan last;
+  features = EXIF filters / info, places + offline map, album content search, duplicates for **manual review only**
+  (never deleted automatically); Clopeux-Desktop only, nothing on the VPSes; vault-photos replaces vault-explorer's
+  Photos tab (after a check on the PC); viewer and editor are in the plan.
 
 - Sat, 12 Dec 2026, Claude: STATE.md started; Owner: agents (a desktop app, not a public site).
 - Sat, 12 Dec 2026, Claude: took vault-explorer's console look (violet accent) over the earlier cream header and
