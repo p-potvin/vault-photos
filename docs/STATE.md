@@ -47,7 +47,8 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Next actions
 
-Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> **6** -> 3 -> 4 -> 5 -> 7 -> 8.
+Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> **3** -> 4 -> 5 -> 7 -> 9 -> 8 -> 10
+(9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 
 1. After #239 merges: build raggae-read, restart it and the gateway (vault-raggae AGENTS.md), then check the filter
    row on the PC with the default `RAGGAE_READ_URL`.
@@ -58,7 +59,9 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> **6** -> 3 -
    refused as a protected path).
 ## Operator asks
 
-- None open.
+- Plan phase 9 (face-aware retouching, added Sun 13 Dec): where face vectors and landmarks are kept. Recommended: a
+  gateway store (`photo-faces.db`), nothing in the app, nobody matched unless asked (keeps `AGENTS.md`'s rule); and
+  whether opening a picture is enough to compute them or the face tools wait for a first click.
 
 ## Decisions on record
 
