@@ -47,7 +47,8 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Next actions
 
-Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> **6** -> 3 -> 4 -> 5 -> 7 -> 8.
+Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> **3** -> 4 -> 5 -> 7 -> 9 -> 8 -> 10
+(9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 
 1. After #239 merges: build raggae-read, restart it and the gateway (vault-raggae AGENTS.md), then check the filter
    row on the PC with the default `RAGGAE_READ_URL`.
@@ -62,6 +63,8 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> **6** -> 3 -
 
 ## Decisions on record
 
+- Sun, 13 Dec 2026, operator: the stores do save face data (the old "app never stores face data" rule was
+  outdated). Plan phase 9: faces of a picture (512-D vectors + 106 landmarks) are computed and saved when it opens.
 - Sun, 13 Dec 2026, operator: SFW is decided by each picture's tag-images sidecar (NudeNet and pose models), one read
   each; untagged pictures get tagged by a daily job on the Photos folders; no folder list for the user to keep.
   Untagged = hidden in SFW (the safe side). Supersedes the `nsfwFolders` list of Sat 12 Dec.
