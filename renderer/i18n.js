@@ -26,7 +26,7 @@
             'Catalogue hors ligne : photos des dossiers locaux, par date de fichier; personnes indisponibles.',
         'This album is empty. Select photos and use “Add to album”.':
             'Cet album est vide. Sélectionnez des photos et utilisez « Ajouter à un album ».',
-        'Add to album': 'Ajouter à un album', Favorite: 'Favori', Edit: 'Modifier', Upscale: 'Agrandir',
+        'Add to album': 'Ajouter à un album', Favorite: 'Favori', Edit: 'Modifier', Upscale: 'Agrandir', 'Upscale 4x': 'Agrandir 4x',
         'Info / People': 'Infos / personnes', 'Show in folder': 'Afficher dans le dossier',
         Delete: 'Supprimer', 'Remove from album': 'Retirer de l’album', Retry: 'Réessayer',
         '‹ People': '‹ Personnes', '‹ All years': '‹ Toutes les années', 'Rename…': 'Renommer…',

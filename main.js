@@ -14,7 +14,11 @@ const execFileAsync = promisify(execFile);
 if (process.env.VAULT_PHOTOS_TEST_USER_DATA) app.setPath('userData', process.env.VAULT_PHOTOS_TEST_USER_DATA);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
-const gateway = new Gateway(process.env.RAGGAE_URL || 'http://127.0.0.1:8750');
+// photo reads: raggae-read (loopback) first, the gateway (RAGGAE_URL) as the fallback; RAGGAE_READ_URL=off skips it
+const readUrl = process.env.RAGGAE_READ_URL ?? 'http://127.0.0.1:8754';
+const gateway = new Gateway(process.env.RAGGAE_URL || 'http://127.0.0.1:8750', globalThis.fetch, {
+    readOrigin: readUrl && readUrl !== 'off' ? readUrl : null,
+});
 let settingsQueue = Promise.resolve();
 let galleryRootsPromise;
 
