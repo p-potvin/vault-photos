@@ -336,9 +336,20 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         } else if (url.pathname === '/v1/photos/facets') {
             body = { total: 2, cameras: [{ make: 'Canon', model: 'EOS R6', count: 1 }, { make: 'Apple', model: 'iPhone 12', count: 1 }],
                 lenses: [{ lens: 'RF 35mm', count: 1 }], gps: { with: 1, without: 1 }, years: [{ year: '2025', count: 2 }] };
+        } else if (url.pathname === '/v1/photos/places') {
+            const sfwOnly = url.searchParams.get('sfw') === '1';
+            body = {
+                places: [
+                    { place_id: 6077243, place: 'Montréal', region: 'Quebec', country: 'Canada', cc: 'CA', count: sfwOnly ? 1 : 2, lat: 45.5, lon: -73.57, cover: shown, cover_id: items[0].vw_id },
+                    { place_id: 6075357, place: 'Laval', region: 'Quebec', country: 'Canada', cc: 'CA', count: 1, lat: 45.57, lon: -73.69, cover: extra, cover_id: items[2].vw_id },
+                    { place_id: 2988507, place: 'Paris', region: 'Île-de-France', country: 'France', cc: 'FR', count: 1, lat: 48.86, lon: 2.35, cover: shown, cover_id: items[0].vw_id },
+                ],
+                countries: [{ cc: 'CA', country: 'Canada', count: sfwOnly ? 2 : 3 }, { cc: 'FR', country: 'France', count: 1 }],
+                unnamed: 0, no_position: 1,
+            };
         } else if (url.pathname === '/v1/media/by-path') body = { vw_id: items[0].vw_id, identities: [] };
         else if (url.pathname === `/v1/photos/${items[0].vw_id}`) {
-            body = { ...items[0], make: 'Canon', model: 'EOS R6', lens: 'RF 35mm', iso: 200, fnumber: 2.8, exposure: '1/250', focal: 35, people: [] };
+            body = { ...items[0], lat: 45.501712, lon: -73.567253, place: 'Montréal', region: 'Quebec', country: 'Canada', make: 'Canon', model: 'EOS R6', lens: 'RF 35mm', iso: 200, fnumber: 2.8, exposure: '1/250', focal: 35, people: [] };
         } else if (url.pathname === '/v1/identities') body = { items: [{ id: 1, name: 'Famous person' }], count: 1 };
         else { res.writeHead(404); res.end(); return; }
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -359,7 +370,7 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         const library = queries.find(q => q.route === '/v1/photos/library');
         assert.equal(library.query.sfw, '1', 'SFW asks the servers for safe photos only');
         assert.equal(queries.find(q => q.route === '/v1/photos/facets').query.sfw, '1');
-        assert.deepEqual(await page.locator('.pl-side__name').allTextContents(), ['Library', 'People', 'Family', 'Hidden'], 'no folder setup');
+        assert.deepEqual(await page.locator('.pl-side__name').allTextContents(), ['Library', 'Places', 'People', 'Family', 'Hidden'], 'no folder setup');
 
         // filters: facets fill the chips; picking a camera narrows the read
         await page.waitForSelector('#pl-f-camera option:nth-child(3)', { state: 'attached' });
@@ -383,10 +394,41 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         await page.keyboard.press('i');
         await page.waitForFunction(() => document.getElementById('iv-info-content').textContent.includes('EOS R6'));
         const info = await page.locator('#iv-info-content').innerText();
-        for (const text of ['Canon EOS R6', 'RF 35mm', '200', 'ƒ/2.8', '1/250 s', '35 mm', 'from the camera']) assert.ok(info.includes(text), text);
+        for (const text of ['Canon EOS R6', 'RF 35mm', '200', 'ƒ/2.8', '1/250 s', '35 mm', 'from the camera', 'Montréal, Quebec, Canada']) assert.ok(info.includes(text), text);
+        assert.ok(!info.includes('45.50'), 'the place name, not the coordinates');
         assert.equal(await page.locator('#iv-gallery option[value="amd"]').evaluate(o => o.disabled), true, 'no NSFW recognition in SFW');
         await assertAccessible(page);
         await page.click('#iv-btn-close');
+
+        // Places: the SFW-scoped read, grouped by country, a map; a place filters the library
+        await page.click('[data-key="places"]');
+        await page.waitForSelector('.pl-place');
+        const places = queries.filter(q => q.route === '/v1/photos/places').at(-1).query;
+        assert.equal(places.sfw, '1', 'SFW asks for the places of safe photos only');
+        assert.deepEqual(await page.locator('.pl-places__cc span:first-child').allTextContents(), ['Canada', 'France']);
+        assert.deepEqual(await page.locator('.pl-place__name').allTextContents(), ['Montréal', 'Laval', 'Paris']);
+        await page.waitForSelector('.pl-map__dot');
+        assert.ok(await page.locator('.pl-map__land path').count() > 150, 'the bundled world outline');
+        assert.equal(await page.locator('.pl-map__land path.has-photos').count(), 2, 'Canada and France shaded');
+        await assertAccessible(page);
+        // zoomed out to the whole world, Montréal and Laval (15 km apart) share a dot
+        for (let i = 0; i < 8; i++) await page.click('[data-z="out"]');
+        await page.waitForFunction(() => document.querySelectorAll('.pl-map__dot').length === 2);
+        assert.match(await page.locator('.pl-map__dot.is-cluster').getAttribute('aria-label'), /2 places \(Montréal, Laval\)/);
+        await page.locator('.pl-place', { hasText: 'Laval' }).click();
+        const byPlace = await libraryWith(q => q.place);
+        assert.equal(byPlace.place, '6075357');
+        assert.equal(byPlace.sfw, '1');
+        await page.waitForSelector('.pl-chip[data-unset="place"]');
+        assert.match(await page.locator('.pl-chip').innerText(), /Laval, Quebec, Canada/);
+        await page.click('.pl-chip[data-unset="place"]');
+        await page.waitForFunction(() => !document.querySelector('.pl-chip'));
+        await page.click('[data-key="places"]');
+        await page.waitForSelector('.pl-places__cc');
+        await page.locator('.pl-places__cc', { hasText: 'France' }).click();
+        assert.equal((await libraryWith(q => q.country)).country, 'FR');
+        await page.click('#pl-f-clear');
+        await page.waitForFunction(() => !document.querySelector('.pl-chip'));
 
         // People: only the SFW gallery
         await page.click('[data-key="people"]');
@@ -405,6 +447,9 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         await page.click('dialog [data-close]');
         await page.waitForFunction(() => document.querySelectorAll('.pl-tile').length === 3);
         assert.equal(queries.filter(q => q.route === '/v1/photos/library').at(-1).query.sfw, undefined);
+        await page.click('[data-key="places"]');
+        await page.waitForSelector('.pl-place');
+        assert.equal(queries.filter(q => q.route === '/v1/photos/places').at(-1).query.sfw, undefined, 'NSFW: every place');
         assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).photosSfw, false);
         assert.equal(await page.locator('#content-mode').textContent(), 'NSFW');
         assert.deepEqual(errors, []);
@@ -446,6 +491,7 @@ test('offline library scans local folders and retains date navigation', { timeou
         const page = await app.firstWindow();
         await page.waitForSelector('.pl-tile');
         assert.match(await page.locator('#pl-note').textContent(), /offline/i);
+        assert.equal(await page.locator('[data-key="places"]').count(), 0, 'no Places view without the catalog');
         assert.equal(await page.locator('.pl-tile').count(), 2, 'overlapping roots scan each file once; SFW drops the nude and the untagged');
         await page.click('[data-zoom="years"]');
         await page.waitForSelector('[data-period="2026"]');

@@ -211,3 +211,38 @@ test('photo reads go to raggae-read first and fall back to the gateway for a min
     assert.equal((await plain.library({})).from, '8750', 'no read origin: the gateway only');
     assert.throws(() => new Gateway('http://127.0.0.1:8750', fetch, { readOrigin: 'http://example.com:8754' }));
 });
+test('places: read from raggae-read, clustered on a screen grid, dots sized by the square root of the count', async () => {
+    const urls = [];
+    const gateway = new Gateway('http://127.0.0.1:8750', async url => { urls.push(url); return Response.json({ places: [] }); },
+        { readOrigin: 'http://127.0.0.1:8754' });
+    await gateway.places({ roots: 'F:\\Photos', sfw: 1 });
+    assert.equal(urls[0].port, '8754');
+    assert.equal(urls[0].pathname, '/v1/photos/places');
+    assert.equal(urls[0].searchParams.get('sfw'), '1');
+
+    const { cluster, radius, project, fitView } = require('../renderer/places');
+    assert.deepEqual(project(0, 0), [1800, 900], 'equirectangular: lat / lon map linearly');
+    assert.deepEqual(project(90, -180), [0, 0]);
+    const places = [
+        { place: 'Montréal', cc: 'CA', lat: 45.5, lon: -73.57, count: 10 },
+        { place: 'Laval', cc: 'CA', lat: 45.57, lon: -73.69, count: 4 },
+        { place: 'Paris', cc: 'FR', lat: 48.86, lon: 2.35, count: 3 },
+        { place: 'Nowhere', cc: 'XX', lat: null, lon: null, count: 9 },
+    ];
+    const world = cluster(places, 1000 / 3600);         // the whole world 1000 px across
+    assert.deepEqual(world.map(c => [c.count, c.places.map(p => p.place)]), [[14, ['Montréal', 'Laval']], [3, ['Paris']]]);
+    assert.ok(Math.abs(world[0].x - project(45.52, -73.604)[0]) < 0.5, 'count-weighted mean position');
+    const close = cluster(places, 1000 / 50);           // 5 degrees across: the towns split
+    assert.equal(close.length, 3);
+    assert.equal(radius(10, 10), 18);
+    assert.ok(Math.abs(radius(1, 4) - (5 + 13 * 0.5)) < 1e-9, 'square root: a quarter of the count, half the size');
+    const v = fitView(places, 2);
+    assert.ok(v.x < project(0, -73.69)[0] && v.x + v.w > project(0, 2.35)[0], 'the first view shows every place');
+
+    const world110 = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'world-110m.js'), 'utf8');
+    assert.ok(world110.length < 300 * 1024, 'the outline stays small');
+    const sandbox = { window: {} };
+    vm.runInNewContext(world110, sandbox);
+    assert.ok(sandbox.window.WORLD_110M.countries.some(c => c.iso === 'CA' && c.d.startsWith('M')));
+    assert.ok(sandbox.window.WORLD_110M.countries.some(c => c.iso === 'FR'), 'France has a code (ISO_A2 is -99 in the source)');
+});
