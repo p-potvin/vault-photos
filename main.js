@@ -73,7 +73,7 @@ function saveSettings(settings) {
 
 const HIDDEN_IN_SFW = 'Hidden in SFW mode';
 
-/** A photo read as the SFW switch allows it: the library, timeline and filters are asked for `sfw=1` (only pictures
+/** A photo read as the SFW switch allows it: the library, timeline, filters and places are asked for `sfw=1` (only pictures
  *  their tag-images sidecar calls safe); a person's photos and a photo's details tagged nude are dropped; the NSFW
  *  People galleries are refused. */
 async function photoGet(route, params) {
@@ -82,6 +82,7 @@ async function photoGet(route, params) {
     if (route === '/v1/photos/library') return gateway.library(scoped);
     if (route === '/v1/photos/timeline') return gateway.timeline(scoped);
     if (route === '/v1/photos/facets') return gateway.facets(scoped);
+    if (route === '/v1/photos/places') return gateway.places(scoped);
     if (route === '/v1/identities') {
         if (sfw.galleryHidden(params.gallery, await settingsNow())) throw new GatewayError(HIDDEN_IN_SFW, 403, true);
         return gateway.identities(params.gallery, params);

@@ -28,7 +28,7 @@
 
     const S = {
         built: false,
-        view: 'library',            // library | people | person | album | folder
+        view: 'library',            // library | places | people | person | album | folder
         zoom: 'days',               // years | months | days | all
         yearFilter: null,
         before: null,               // library cursor to start from (a month picked in Months)
@@ -37,8 +37,11 @@
         sel: new Set(), anchor: -1, focus: -1,
         infoOpen: false,
         people: [], peopleOffset: 0, peopleTotal: null, peopleQ: '', gallery: null,
-        filters: {},                // make, model, lens, from, to, gps (plan phase 2)
+        filters: {},                // make, model, lens, from, to, gps (plan phase 2); place, country (phase 3)
         facets: null,
+        places: null,               // /v1/photos/places (plan phase 3)
+        placesDown: false,          // the gateway did not answer places: the view hides
+        filterLabels: {},           // place / country: the name shown on the filter chip
         person: null, album: null, folder: null,
         folders: null,
         scrollPos: {}, renderedViewKey: null, pendingScroll: null, restoringScroll: false,
@@ -51,7 +54,7 @@
     }
 
     // ── Filters (EXIF, plan phase 2) ─────────────────────────────────────────
-    const FILTER_KEYS = ['make', 'model', 'lens', 'from', 'to', 'gps'];
+    const FILTER_KEYS = ['make', 'model', 'lens', 'from', 'to', 'gps', 'place', 'country'];
     function filterParams() {
         const out = {};
         for (const k of FILTER_KEYS) if (S.filters[k]) out[k] = S.filters[k];
@@ -83,6 +86,8 @@
         if (camNow && !cams.some(c => c.key === camNow)) cams.unshift({ key: camNow, label: window.cameraName(S.filters.make, S.filters.model) });
         const lenses = f.lenses.map(l => ({ key: l.lens, label: `${l.lens} (${n(l.count)})` }));
         if (S.filters.lens && !lenses.some(l => l.key === S.filters.lens)) lenses.unshift({ key: S.filters.lens, label: S.filters.lens });
+        const chip = (key, label, value) => `<button type="button" class="pl-chip" data-unset="${key}" aria-label="${esc(`${label}: ${value}. Remove this filter`)}">
+            <span>${esc(label)}: <b>${esc(value)}</b></span>${CROSS}</button>`;
         const opt = (value, label, now) => `<option value="${esc(value)}"${value === now ? ' selected' : ''}>${esc(label)}</option>`;
         const years = (f.years || []).map(y => y.year).filter(Boolean);
         const lo = years.length ? `${years[years.length - 1]}-01` : '';
@@ -94,6 +99,8 @@
             <select class="pl-input" id="pl-f-gps" aria-label="Location">${opt('', 'Any location', S.filters.gps || '')}${opt('1', `With location (${n(f.gps.with)})`, S.filters.gps)}${opt('0', `Without location (${n(f.gps.without)})`, S.filters.gps)}</select>
             <label class="pl-filters__date">From <input class="pl-input" type="month" id="pl-f-from" value="${esc(S.filters.from || '')}" min="${lo}" max="${hi}"></label>
             <label class="pl-filters__date">To <input class="pl-input" type="month" id="pl-f-to" value="${esc(S.filters.to || '')}" min="${lo}" max="${hi}"></label>
+            ${S.filters.place ? chip('place', 'Place', S.filterLabels.place || S.filters.place) : ''}
+            ${S.filters.country ? chip('country', 'Country', S.filterLabels.country || S.filters.country) : ''}
             ${filtering() ? `<button type="button" class="pl-link" id="pl-f-clear">Clear filters</button>` : ''}
             ${S.facets ? `<span class="pl-filters__count" role="status">${esc(n(S.facets.total))} photos</span>` : ''}`;
         const set = (patch) => { saveScroll(); Object.assign(S.filters, patch); S.before = null; reload(); };
@@ -105,8 +112,9 @@
         bar.querySelector('#pl-f-gps').addEventListener('change', (e) => set({ gps: e.target.value }));
         bar.querySelector('#pl-f-from').addEventListener('change', (e) => set({ from: e.target.value }));
         bar.querySelector('#pl-f-to').addEventListener('change', (e) => set({ to: e.target.value }));
+        bar.querySelectorAll('[data-unset]').forEach(b => b.addEventListener('click', () => set({ [b.dataset.unset]: '' })));
         const clear = bar.querySelector('#pl-f-clear');
-        if (clear) clear.addEventListener('click', () => { set({ make: '', model: '', lens: '', from: '', to: '', gps: '' }); document.getElementById('pl-f-camera')?.focus(); });
+        if (clear) clear.addEventListener('click', () => { set({ make: '', model: '', lens: '', from: '', to: '', gps: '', place: '', country: '' }); document.getElementById('pl-f-camera')?.focus(); });
     }
 
     function viewKey() {
@@ -117,6 +125,7 @@
         if (S.view === 'album') return `album:${(S.album && S.album.id) || ''}`;
         if (S.view === 'person') return `person:${S.person ? `${S.person.gallery}:${S.person.id}` : ''}`;
         if (S.view === 'people') return `people:${gallery()}:${S.peopleQ}`;
+        if (S.view === 'places') return 'places';
         return `library:${S.zoom}:${S.yearFilter || ''}:${S.before || ''}:${JSON.stringify(filterParams())}`;
     }
 
@@ -303,6 +312,7 @@
         side.innerHTML = `
             <div class="pl-side__head">Photos</div>
             ${item('library', 'Library', null, icon('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'), S.view === 'library')}
+            ${S.offline || S.placesDown ? '' : item('places', 'Places', null, icon('<path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'), S.view === 'places')}
             ${item('people', 'People', S.peopleTotal, icon('<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M21 20c0-2.6-1.6-4.8-4-5.6"/>'), S.view === 'people' || S.view === 'person')}
             <div class="pl-side__head">My Albums <button class="pl-side__add" id="pl-new-album" title="New album" aria-label="New album"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button></div>
             ${albums.map(a => item('album:' + a.id, a.name, window.vf.itemsOf(a.id).length,
@@ -320,6 +330,7 @@
                 if (window.innerWidth < 960 && toggle) toggle.focus();
                 const k = d.dataset.key;
                 if (k === 'library') { S.zoom = S.zoom || 'days'; show('library'); }
+                else if (k === 'places') show('places');
                 else if (k === 'people') show('people');
                 else if (k.startsWith('album:')) { S.album = albums.find(a => a.id === k.slice(6)); show('album'); }
                 else if (k.startsWith('folder:')) { S.folder = k.slice(7); show('folder'); }
@@ -403,6 +414,7 @@
         S.facets = null;
         chrome();
         if (filtersApply() && roots().length) loadFacets();
+        if (S.view === 'places') { loadPlaces(); return; }
         if (S.view === 'people') { loadPeople(true); return; }
         if (S.view === 'album') { loadAlbum(); return; }
         if ((S.view === 'library' || S.view === 'folder') && (S.zoom === 'years' || S.zoom === 'months')) { loadPeriods(); return; }
@@ -422,8 +434,10 @@
         gal.innerHTML = galleries().map(g => `<option value="${g.id}">${g.label}</option>`).join('');
         gal.value = gallery();
         renderFilters();
+        const tiles = S.view !== 'places' && S.view !== 'people';
+        for (const id of ['pl-layout', 'pl-size']) document.getElementById(id).style.display = tiles ? '' : 'none';
         document.getElementById('pl-layout').querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.layout === layout()));
-        title.textContent = S.view === 'people' ? 'People' : S.view === 'person' ? (S.person && S.person.name) || 'Person'
+        title.textContent = S.view === 'places' ? 'Places' : S.view === 'people' ? 'People' : S.view === 'person' ? (S.person && S.person.name) || 'Person'
             : S.view === 'album' ? (S.album && S.album.name) || 'Album' : S.view === 'folder' ? baseName(S.folder) : 'Library';
         sub.textContent = '';
         if (S.view === 'person') sub.innerHTML = `<button class="pl-link" id="pl-back-people">‹ People</button> <button class="pl-link" id="pl-rename">Rename…</button>`;
@@ -487,7 +501,11 @@
             renderContent();
             return;
         }
-        S.offline = false;
+        if (S.offline || S.placesDown) {       // the catalog answers again: Places comes back
+            S.offline = false;
+            S.placesDown = false;
+            renderSide();
+        }
         const firstPage = !S.items.length;     // a new view or filter: the old tiles go (append would keep them)
         S.items.push(...res.items.map(toItem));
         S.next = res.next || null;
@@ -500,8 +518,10 @@
     }
 
     async function offline() {
+        const was = S.offline;
         S.offline = true;
         renderFilters();
+        if (!was) renderSide();     // Places needs the gateway: its item hides
         const gen = S.gen;
         if (S.view === 'person') {
             S.error = 'People require the gateway.';
@@ -571,6 +591,61 @@
         renderContent();
     }
 
+    // Places (plan phase 3): /v1/photos/places, SFW-scoped in the main process like the library
+    async function loadPlaces() {
+        progress(true);
+        const gen = S.gen;
+        const r = roots();
+        const res = r.length ? await get('/v1/photos/places', { roots: r.join(';'), all: showAll() ? 1 : '' })
+            : { places: [], countries: [], unnamed: 0, no_position: 0 };
+        if (gen !== S.gen) return;
+        progress(false);
+        if (res === null) {                 // the gateway is down: no Places view rather than an error
+            S.placesDown = true;
+            if (window.showToast) window.showToast('Places need the catalog; it is offline.');
+            show('library');
+            return;
+        }
+        if (res.error) {
+            S.error = res.status === 503
+                ? 'Places are not named yet in vault-raggae (python -m app.photos exif --execute).'
+                : `Could not load places (${res.error}).`;
+            S.places = null;
+            note();
+            renderContent();
+            return;
+        }
+        S.places = res;
+        renderContent();
+    }
+
+    function renderPlaces(c) {
+        if (!S.places) {
+            c.className = 'pl-content pl-content--places';
+            c.innerHTML = S.error ? '' : '<div class="pl-empty">Loading places…</div>';
+            return;
+        }
+        window.PhotoPlaces.render(c, S.places, {
+            thumb, esc, locale: window.photoLocale(),
+            onPlace: (p) => filterBy({ place: String(p.place_id), country: '' },
+                { place: [p.place, p.region && p.region !== p.place ? p.region : '', p.country].filter(Boolean).join(', ') }),
+            onCountry: (cc, name) => filterBy({ country: cc, place: '' }, { country: name || cc }),
+        });
+        S.renderedViewKey = viewKey();
+        applyPendingScroll();
+    }
+
+    /** A place or country picked in Places: the library, filtered by it (the other filters are kept). */
+    function filterBy(patch, labels) {
+        saveScroll();
+        Object.assign(S.filters, patch);
+        Object.assign(S.filterLabels, labels);
+        S.zoom = 'days';
+        S.yearFilter = null;
+        S.before = null;
+        show('library');
+    }
+
     async function loadPeople(reset) {
         if (reset) { S.people = []; S.peopleOffset = 0; S.peopleTotal = null; S.gen++; S.loading = false; }
         if (S.loading || (S.peopleTotal !== null && S.people.length >= S.peopleTotal)) return;
@@ -608,6 +683,7 @@
         c.style.setProperty('--pl-size', `${tileSize()}px`);
         c.className = `pl-content pl-content--${layout()}`;
         if (S.view === 'people') { renderPeople(c, append); return; }
+        if (S.view === 'places') { renderPlaces(c); return; }
         if ((S.view === 'library' || S.view === 'folder') && (S.zoom === 'years' || S.zoom === 'months')) { renderPeriods(c); return; }
         if (!S.items.length) {
             c.innerHTML = S.loading ? skeleton() : `<div class="pl-empty">${S.view === 'album' ? 'This album is empty. Select photos and use “Add to album”.' : 'No photos here.'}</div>`;
@@ -1278,6 +1354,42 @@
         .pl-menu__item { padding: 7px 12px; border-radius: 4px; cursor: pointer; color: var(--vault-text); }
         .pl-menu__item:hover { background: var(--vault-hover, rgba(255,255,255,.06)); }
         .pl-menu__item.is-danger { color: var(--vault-danger, #ff4d4f); }
+        .pl-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; padding: 4px 8px 4px 10px;
+            border: 1px solid var(--vault-accent); border-radius: 16px; background: rgba(176,124,255,.12); color: var(--vault-text); font-size: 11.5px; cursor: pointer; }
+        .pl-chip b { font-weight: 600; color: var(--vault-accent); }
+        .pl-chip::after { content: ''; position: absolute; inset: -6px 0; }
+        .pl-chip:hover, .pl-chip:focus-visible { background: rgba(176,124,255,.24); }
+        .pl-places__summary { font-size: 11.5px; color: var(--vault-slate); font-family: var(--font-mono); margin: 4px 0 10px; }
+        .pl-map { position: relative; height: clamp(260px, 44vh, 520px); border: 1px solid var(--vault-border); border-radius: 8px; overflow: hidden;
+            background: var(--vault-console-raised, #1d1828); margin-bottom: 18px; }
+        .pl-map__svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+        .pl-map__svg:active { cursor: grabbing; }
+        .pl-map__sea { fill: var(--vault-console-surface, #13101c); }
+        .pl-map__land path { fill: rgba(255,255,255,.07); stroke: var(--vault-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+        .pl-map__land path.has-photos { fill: rgba(176,124,255,.16); }
+        .pl-map__dot { cursor: pointer; outline: none; }
+        .pl-map__hit { fill: transparent; }
+        .pl-map__mark { fill: var(--vault-accent); fill-opacity: .78; stroke: var(--vt-primary, #0b0813); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+        .pl-map__dot.is-cluster .pl-map__mark { fill: var(--vault-gold, #F0B94B); }
+        .pl-map__dot:hover .pl-map__mark, .pl-map__dot:focus-visible .pl-map__mark { fill-opacity: 1; stroke: var(--vault-text); stroke-width: 2.5; }
+        .pl-map__n { fill: var(--vt-primary, #0b0813); font-family: var(--font-mono); font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+        .pl-map__tools { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; }
+        .pl-map__btn { position: relative; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; padding: 0;
+            border: 1px solid var(--vault-border); border-radius: 4px; background: var(--vault-console-surface, #13101c); color: var(--vault-text); font-size: 16px; cursor: pointer; }
+        .pl-map__btn::after { content: ''; position: absolute; inset: -6px; }
+        .pl-map__btn:hover, .pl-map__btn:focus-visible { border-color: var(--vault-accent); color: var(--vault-accent); }
+        .pl-places__country { margin-bottom: 22px; }
+        .pl-places__head { margin: 0 0 8px; font-size: inherit; }
+        .pl-places__cc { display: inline-flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 0 4px; background: none; border: none; cursor: pointer;
+            color: var(--vault-text); font-size: 16px; font-weight: 600; font-family: var(--font-sans); }
+        .pl-places__cc:hover span:first-child, .pl-places__cc:focus-visible span:first-child { color: var(--vault-accent); }
+        .pl-places__n { font-size: 11px; font-weight: 400; color: var(--vault-slate); font-family: var(--font-mono); }
+        .pl-places__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+        .pl-place { display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; min-width: 0; }
+        .pl-place .pl-cover { height: auto; aspect-ratio: 1 / 1; border-radius: 8px; }
+        .pl-place:hover .pl-cover, .pl-place:focus-visible .pl-cover { filter: brightness(1.08); outline: 2px solid var(--vault-accent); outline-offset: 2px; }
+        .pl-place__name { font-size: 13px; font-weight: 600; color: var(--vault-text); margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pl-place__sub { font-size: 11px; color: var(--vault-slate); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         @media (prefers-reduced-motion: reduce) { .pl-shell *, .pl-selbar, .pl-info { transition: none !important; animation: none !important; } }
         `;
         document.head.appendChild(st);

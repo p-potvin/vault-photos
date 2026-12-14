@@ -104,6 +104,9 @@ class Gateway {
     library(query) { return this.read('/v1/photos/library', query); }
     timeline(query) { return this.read('/v1/photos/timeline', query); }
     facets(query) { return this.read('/v1/photos/facets', query); }
+    /** Where the pictures were taken (vault-raggae `/v1/photos/places`): places with count, mean position and cover,
+     *  countries, `unnamed` and `no_position`. */
+    places(query) { return this.read('/v1/photos/places', query); }
     photo(id) { return this.read(`/v1/photos/${photoId(id)}`, {}); }
     mediaByPath(file) {
         if (typeof file !== 'string' || !file) throw new Error('Photo path is required');

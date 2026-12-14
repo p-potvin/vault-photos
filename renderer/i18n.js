@@ -35,6 +35,9 @@
         ISO: 'ISO', Aperture: 'Ouverture', Shutter: 'Vitesse', 'Focal length': 'Focale',
         Filters: 'Filtres', 'All cameras': 'Tous les appareils', 'All lenses': 'Tous les objectifs',
         'Any location': 'Tous les lieux', From: 'Du', To: 'Au', 'Clear filters': 'Effacer les filtres',
+        Places: 'Lieux', Country: 'Pays', 'Zoom in': 'Zoom avant', 'Zoom out': 'Zoom arrière',
+        'Show every place': 'Afficher tous les lieux', 'Map of places': 'Carte des lieux', 'Loading places…': 'Chargement des lieux…',
+        'Position recorded, no town nearby': 'Position enregistrée, aucune ville à proximité',
         Location: 'Lieu', Content: 'Contenu', 'NSFW shows everything.': 'NSFW affiche tout.',
         'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.':
             'SFW n’affiche que les photos marquées sûres et masque les galeries Personnes et Interprètes. Les nouvelles photos apparaissent une fois traitées par le marquage quotidien.',
@@ -136,7 +139,7 @@
         if (!element || element.closest('script, style, .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, #font-select')) return true;
         if (element.id === 'pl-title' && ['person', 'album', 'folder'].includes(window.photosLibraryState?.view)) return true;
         const side = element.closest('.pl-side__item');
-        return !!side && !['library', 'people'].includes(side.dataset.key);
+        return !!side && !['library', 'places', 'people'].includes(side.dataset.key);
     }
 
     function visit(node) {

@@ -82,7 +82,9 @@ window.photoInfoRows = d => {
     const size = d.width && d.height
         ? `${d.width} × ${d.height}` + (d.file_size ? ` · ${window.formatBytes ? window.formatBytes(d.file_size) : `${(d.file_size / 1048576).toFixed(1)} MB`}` : '')
         : '';
-    const place = d.lat !== undefined && d.lat !== null ? `${(+d.lat).toFixed(4)}, ${(+d.lon).toFixed(4)}` : '';
+    // the town vault-raggae named from GeoNames (plan phase 3), never the raw coordinates
+    const place = d.place ? [d.place, d.region, d.country].filter((v, i, all) => v && all.indexOf(v) === i).join(', ')
+        : d.lat !== undefined && d.lat !== null ? 'Position recorded, no town nearby' : '';
     return row('Taken', taken + (taken && source ? ` (${source})` : ''))
         + row('Camera', window.cameraName(d.make, d.model)) + row('Lens', d.lens)
         + row('ISO', d.iso) + row('Aperture', d.fnumber ? `ƒ/${d.fnumber}` : '')
