@@ -31,19 +31,13 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## In flight
 
-- **This PR (0.4.0, branch `claude/sfw-and-filters`):** Content switch (SFW / NSFW) like vault-raggae's catalog app,
-  SFW by default; plan phase 2 in the app (filter chips: camera, lens, location, from / to month; the viewer's Info
-  panel, `I`). SFW needs no setup (operator, Sun 13 Dec): only pictures `vw tag-images` tagged safe in their JSON
-  sidecar are shown. Library, timeline and filters ask the servers for `sfw=1`; a person's photos and a photo's details
-  tagged nude are dropped; the offline scan reads the sidecars itself (`src/sfw.js`, the same rule as vault-raggae
-  `photos.nsfw_of`); the NSFW People galleries (`amd` = People, `gallery` = Performers) are refused. Not tagged yet =
-  hidden in SFW until the daily runnable **Photos Tag** (`vw tag-images F:\Photos -SkipDedupe`, nothing moved) reaches
-  it; Media Watch reads the new flags within the hour. Also fixes a grid that kept the old tiles when a reload's first
-  page had as many tiles as the last one (`loadMore` appended). The `nsfwFolders` setting of the first version is gone.
-- **vault-raggae#239 (v0.66.0):** `sfw`, `make` / `model` / `lens` / `from` / `to` / `gps` on
-  `/v1/photos/library|timeline` and `GET /v1/photos/facets`, in raggae-read and the gateway. Live store: facets 420 ms
-  cold / 2 ms cached, a camera filter 33-45 ms. Until it is live, the filter row stays hidden
-  (no facets) and the reads fall back as today. vault-commander#43: the tagger reads HEIC and GIF (the iCloud photos).
+- **This PR (0.5.0, branch `claude/places-map`, Claude Opus 5.5 on Clopeux-Desktop, Mon 14 Dec 2026):** plan phase 3
+  in the app. Places view (places grouped by country, with counts and covers; a click filters the library by
+  `place` / `country`), an offline world map (inline SVG from a bundled Natural Earth 1:110m outline, equirectangular,
+  dots sized by count and merged on a screen grid), place names in the Info panel instead of coordinates, and
+  `/v1/photos/places` through the same SFW-scoped read as library / timeline / facets. Places hides when the gateway
+  is down. Reads vault-raggae#241 (v0.67.0, live on the PC since Mon 14 Dec) and, once merged, #243 (positions rounded
+  to ~1 km).
 
 ## Next actions
 
