@@ -25,9 +25,36 @@ window.syncPhotosDrawer = () => {
     if (sidebar) sidebar.inert = innerWidth < 960 && !document.body.classList.contains('navigation-open');
 };
 window.setPhotosBackgroundInert = value => {
-    document.querySelector('.app-header').inert = value;
+    document.querySelector('.app-rail').inert = value;
     el('albums-container').inert = value;
 };
+// ── Navigation: the rail's button hides the library sidebar on a wide window (remembered) and opens it as a drawer
+// on a narrow one ────────────────────────────────────────────────────────────
+const narrowWindow = () => innerWidth < 960;
+window.syncNavButton = () => {
+    const open = narrowWindow() ? document.body.classList.contains('navigation-open')
+        : !document.body.classList.contains('sidebar-collapsed');
+    el('navigation-drawer').setAttribute('aria-expanded', String(open));
+};
+window.closePhotosDrawer = (fromSidebar = false) => {
+    if (!document.body.classList.contains('navigation-open')) return;
+    document.body.classList.remove('navigation-open');
+    window.syncPhotosDrawer();
+    window.syncNavButton();
+    if (fromSidebar && narrowWindow()) el('navigation-drawer').focus();
+};
+function toggleNavigation() {
+    if (narrowWindow()) {
+        document.body.classList.toggle('navigation-open');
+        window.syncPhotosDrawer();
+        if (document.body.classList.contains('navigation-open')) document.querySelector('.pl-side__item')?.focus();
+    } else {
+        const collapsed = document.body.classList.toggle('sidebar-collapsed');
+        window.appSettings.sidebarCollapsed = collapsed;
+        window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
+    }
+    window.syncNavButton();
+}
 window.findPhotoId = async item => {
     if (item.vw_id) return item.vw_id;
     if (item.indexLookupComplete) return null;
@@ -111,6 +138,7 @@ async function applyContentSettings() {
 }
 /** Content: SFW / NSFW. SFW shows only pictures their tag-images sidecar calls safe: nothing to set up. */
 window.openContentSettings = () => {
+    const returnTo = document.activeElement;
     const dialog = document.createElement('dialog');
     dialog.className = 'pl-dialog';
     dialog.setAttribute('aria-labelledby', 'content-title');
@@ -138,9 +166,105 @@ window.openContentSettings = () => {
     };
     render();
     document.body.append(dialog);
-    dialog.addEventListener('close', () => { dialog.remove(); el('content-mode').focus(); });
+    dialog.addEventListener('close', () => { dialog.remove(); (returnTo?.isConnected ? returnTo : el('content-mode')).focus(); });
     dialog.showModal();
     dialog.querySelector('.is-on').focus();
+};
+
+// ── Settings (0.6.0): folders, content, language, marker sizes, keys. Everything that sat in the old header. ────
+const SHORTCUTS = [
+    ['Ctrl + ,', 'Settings'], ['I', 'Photo details'], ['← →', 'Previous / next photo'], ['+ − 0', 'Zoom in / out / fit'],
+    ['Double-click', 'Fit / actual size'], ['Space', 'Slideshow'], ['Ctrl + Z, Ctrl + Y', 'Undo, redo (editor)'],
+    ['Ctrl + S', 'Save copy (editor)'], ['F', 'Photo strip (editor)'],
+];
+window.markerSize = key => window.appSettings[key] || 16;
+function setMarkerSize(key, value) {
+    window.appSettings[key] = Number(value);
+    window.dispatchEvent(new CustomEvent('photos-marker-size', { detail: { key, value: Number(value) } }));
+    return window.electronAPI.saveSettings(window.appSettings);
+}
+window.openSettings = () => {
+    if (document.querySelector('dialog.vp-settings')) return;
+    const returnTo = document.activeElement;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'pl-dialog vp-settings';
+    dialog.setAttribute('aria-labelledby', 'settings-title');
+    const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const render = () => {
+        const roots = window.appSettings.photoRoots || [];
+        const sfw = window.photosSfw();
+        const lang = window.appSettings.language === 'qc' ? 'qc' : 'en';
+        dialog.innerHTML = `
+            <h3 id="settings-title">Settings</h3>
+            <section aria-labelledby="settings-folders">
+              <h4 id="settings-folders">Photo folders</h4>
+              <ul class="vp-settings__roots">${roots.map(root => `<li>${esc(root)}</li>`).join('') || '<li>None yet</li>'}</ul>
+              <button type="button" class="pl-btn" id="choose-folder">Choose photo folders</button>
+            </section>
+            <section aria-labelledby="settings-content">
+              <h4 id="settings-content">Content</h4>
+              <div class="pl-seg" role="radiogroup" aria-labelledby="settings-content">
+                <button type="button" role="radio" aria-checked="${sfw}" class="${sfw ? 'is-on' : ''}" data-mode="sfw">SFW</button>
+                <button type="button" role="radio" aria-checked="${!sfw}" class="${sfw ? '' : 'is-on'}" data-mode="nsfw">NSFW</button>
+              </div>
+            </section>
+            <section aria-labelledby="settings-language">
+              <h4 id="settings-language">Language</h4>
+              <div class="pl-seg" role="radiogroup" aria-labelledby="settings-language">
+                <button type="button" role="radio" data-lang="en" aria-checked="${lang === 'en'}" class="${lang === 'en' ? 'is-on' : ''}">English</button>
+                <button type="button" role="radio" data-lang="qc" aria-checked="${lang === 'qc'}" class="${lang === 'qc' ? 'is-on' : ''}" lang="fr-CA">Français (QC)</button>
+              </div>
+            </section>
+            <section aria-labelledby="settings-markers">
+              <h4 id="settings-markers">Pointer marker</h4>
+              <label class="vp-settings__row">Viewer <input id="iv-indicator-size" type="range" min="4" max="64" value="${window.markerSize('viewerIndicatorSize')}"></label>
+              <label class="vp-settings__row">Editor <input id="editor-indicator-size" type="range" min="4" max="64" value="${window.markerSize('editorIndicatorSize')}"></label>
+            </section>
+            <section aria-labelledby="settings-keys">
+              <h4 id="settings-keys">Keyboard</h4>
+              <dl class="vp-settings__keys">${SHORTCUTS.map(([keys, what]) => `<dt>${esc(keys)}</dt><dd>${esc(what)}</dd>`).join('')}</dl>
+            </section>
+            <div class="pl-dialog__actions"><button type="button" class="pl-btn" data-close>Close</button></div>`;
+        dialog.querySelector('#choose-folder').addEventListener('click', async () => {
+            try {
+                const folders = await window.electronAPI.chooseFolder();
+                if (!folders?.length) return;
+                window.appSettings.photoRoots = folders;
+                await window.electronAPI.saveSettings(window.appSettings);
+                window.photosLibraryState.folders = null;
+                window.reloadPhotosLibrary();
+                render();
+                dialog.querySelector('#choose-folder').focus();
+            } catch (error) { window.showToast(error.message); }
+        });
+        dialog.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', async () => {
+            window.appSettings.photosSfw = button.dataset.mode === 'sfw';
+            await applyContentSettings();
+            render();
+            dialog.querySelector(`[data-mode="${button.dataset.mode}"]`).focus();
+        }));
+        dialog.querySelectorAll('[data-lang]').forEach(button => button.addEventListener('click', async () => {
+            window.appSettings.language = button.dataset.lang;
+            window.setLanguage(window.appSettings.language);
+            if (window.refreshPhotosLanguage) window.refreshPhotosLanguage();
+            render();
+            window.setLanguage(window.appSettings.language);
+            dialog.querySelector(`[data-lang="${button.dataset.lang}"]`).focus();
+            try { await window.electronAPI.saveSettings(window.appSettings); }
+            catch (error) { window.showToast(error.message); }
+        }));
+        for (const [id, key] of [['iv-indicator-size', 'viewerIndicatorSize'], ['editor-indicator-size', 'editorIndicatorSize']]) {
+            dialog.querySelector(`#${id}`).addEventListener('input', event => {
+                setMarkerSize(key, event.target.value).catch(error => window.showToast(error.message));
+            });
+        }
+        dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    };
+    render();
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => { dialog.remove(); (returnTo?.isConnected ? returnTo : el('open-settings')).focus(); });
+    dialog.showModal();
+    dialog.querySelector('#choose-folder').focus();
 };
 
 window.isFavorite = file => (window.appSettings.favorites || []).includes(file);
@@ -212,42 +336,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.appSettings = await window.electronAPI.getSettings();
         window.dispatchEvent(new Event('photos-settings-ready'));
         window.setLanguage(window.appSettings.language);
-        el('language').addEventListener('click', async () => {
-            window.appSettings.language = window.appSettings.language === 'qc' ? 'en' : 'qc';
-            window.setLanguage(window.appSettings.language);
-            if (window.refreshPhotosLanguage) window.refreshPhotosLanguage();
-            try { await window.electronAPI.saveSettings(window.appSettings); }
-            catch (error) { window.showToast(error.message); }
-        });
         syncContentButton();
         el('content-mode').addEventListener('click', () => window.openContentSettings());
         window.vf.migrateLegacy();
-        el('navigation-drawer').addEventListener('click', () => {
-            const open = document.body.classList.toggle('navigation-open');
-            el('navigation-drawer').setAttribute('aria-expanded', String(open));
-            window.syncPhotosDrawer();
-            if (open) document.querySelector('.pl-side__item')?.focus();
-        });
+        document.body.classList.toggle('sidebar-collapsed', !!window.appSettings.sidebarCollapsed);
+        window.syncNavButton();
+        el('navigation-drawer').addEventListener('click', toggleNavigation);
+        el('open-settings').addEventListener('click', () => window.openSettings());
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape' && document.body.classList.contains('navigation-open')) {
-                document.body.classList.remove('navigation-open');
-                el('navigation-drawer').setAttribute('aria-expanded', 'false');
-                window.syncPhotosDrawer();
+                window.closePhotosDrawer();
                 el('navigation-drawer').focus();
                 event.stopPropagation();
             }
+            const modalOpen = [...document.querySelectorAll('#photo-editor-modal, #image-viewer-modal')]
+                .some(modal => getComputedStyle(modal).display !== 'none');
+            if (event.ctrlKey && event.key === ',' && !modalOpen && !document.querySelector('dialog[open]')) {
+                event.preventDefault();
+                window.openSettings();
+            }
         });
-        window.addEventListener('resize', window.syncPhotosDrawer);
-        el('choose-folder').addEventListener('click', async () => {
-            try {
-                const folders = await window.electronAPI.chooseFolder();
-                if (!folders?.length) return;
-                window.appSettings.photoRoots = folders;
-                await window.electronAPI.saveSettings(window.appSettings);
-                window.photosLibraryState.folders = null;
-                window.reloadPhotosLibrary();
-            } catch (error) { window.showToast(error.message); }
-        });
+        window.addEventListener('resize', () => { window.syncPhotosDrawer(); window.syncNavButton(); });
         window.renderPhotosLibrary();
     } catch (error) {
         window.showToast(error.message);

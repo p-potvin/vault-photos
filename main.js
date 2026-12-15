@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -12,6 +12,7 @@ const sfw = require('./src/sfw');
 const raggaeOps = require('./src/raggae-ops');
 
 const execFileAsync = promisify(execFile);
+const TITLE_BAR_HEIGHT = 32;
 if (process.env.VAULT_PHOTOS_TEST_USER_DATA) app.setPath('userData', process.env.VAULT_PHOTOS_TEST_USER_DATA);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
@@ -286,6 +287,11 @@ function registerIpc() {
         }
     });
     ipcMain.handle('fonts:list', async () => {
+        if (process.platform !== 'win32') {
+            // fontconfig elsewhere (Linux test runs); Windows asks System.Drawing below
+            const { stdout } = await execFileAsync('fc-list', [':', 'family'], { maxBuffer: 4 * 1024 * 1024 });
+            return [...new Set(stdout.split('\n').map(line => line.split(',')[0].trim()).filter(Boolean))].sort();
+        }
         const script = 'Add-Type -AssemblyName System.Drawing; [System.Drawing.FontFamily]::Families | ForEach-Object { $_.Name } | ConvertTo-Json -Compress';
         const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
             { windowsHide: true, maxBuffer: 1024 * 1024 });
@@ -303,14 +309,36 @@ if (hasSingleInstanceLock) {
     });
     app.whenReady().then(() => {
         registerIpc();
+        // No Windows title bar and no menu bar (michael, Tue 15 Dec 2026): the photo gets the height. The native
+        // minimize / maximize / close buttons stay, drawn over the top-right corner (TITLE_BAR_HEIGHT, see app.css).
+        Menu.setApplicationMenu(null);
         const window = new BrowserWindow({
             width: 1440, height: 900, minWidth: 620, minHeight: 450,
             title: 'Vault Photos',
+            backgroundColor: '#0b0813',
+            titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#0b0813', symbolColor: '#ffffff', height: TITLE_BAR_HEIGHT },
             icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
             webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
         });
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         window.webContents.on('will-navigate', event => event.preventDefault());
+        // The editor holds unsaved edits: its beforeunload handler asks to stay, and this asks the user.
+        window.webContents.on('will-prevent-unload', event => {
+            const choice = dialog.showMessageBoxSync(window, {
+                type: 'warning', buttons: ['Close without saving', 'Keep editing'], defaultId: 1, cancelId: 1,
+                title: 'Vault Photos', message: 'The photo editor has unsaved changes.',
+                detail: 'Closing now loses them. Use Save copy in the editor to keep them.',
+            });
+            if (choice === 0) event.preventDefault();
+        });
+        // Keyboard reload and developer tools went with the menu; keep them for development.
+        window.webContents.on('before-input-event', (event, input) => {
+            if (input.type !== 'keyDown') return;
+            if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
+                window.webContents.toggleDevTools(); event.preventDefault();
+            }
+        });
         window.loadFile('index.html');
     });
     app.on('window-all-closed', () => app.quit());

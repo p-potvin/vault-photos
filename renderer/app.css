@@ -24,7 +24,7 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  display: flex; flex-direction: column; overflow: hidden;
+  display: flex; flex-direction: row; overflow: hidden;
   background: radial-gradient(circle at 15% 0%, rgba(176, 124, 255, .18), transparent 32rem),
     linear-gradient(180deg, var(--vault-console-surface), var(--vault-console-bg));
   color: var(--vault-text); font: 14px var(--font-body); letter-spacing: .02em;
@@ -34,30 +34,66 @@ button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--vault-console-violet); outline-offset: 2px; }
 input[type="range"] { accent-color: var(--vault-accent); }
 
-/* Header: brand mark + compact mono controls. Buttons keep a 44px hit area; the visible chip is drawn by ::before. */
-.app-header {
-  min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; flex: none;
-  background: rgba(19, 16, 28, .85); border-bottom: 1px solid var(--vault-border);
+/* Window chrome (0.6.0, michael Tue 15 Dec 2026): no Windows title bar and no menu bar. The native window buttons
+   are drawn over the top-right corner (main.js titleBarOverlay, 32px); --wco-right is the width they cover. */
+:root {
+  --title-bar-h: 32px;
+  --wco-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  --rail-w: 48px;
 }
-.app-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--vault-gold); font: 600 11px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
-.app-brand strong { font-weight: 600; }
-.app-brand__mark { font: 800 15px var(--font-sans); letter-spacing: 0; }
-.app-header__spacer { flex: 1; }
-.hdr-btn {
-  position: relative; isolation: isolate; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 0; padding: 0 12px; background: transparent; color: var(--vault-text);
-  font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase;
-}
-.hdr-btn::before { content: ''; position: absolute; z-index: -1; inset: 8px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent; transition: background-color .15s; }
-.hdr-btn:hover::before { background: var(--vault-console-raised); }
+.app-rail__drag { flex: 1; align-self: stretch; min-height: 24px; -webkit-app-region: drag; }
 
-/* Status bar, as in Explorer. */
-.status-bar {
-  flex: none; display: flex; align-items: center; min-height: 32px; padding: 0 24px;
-  background: rgba(19, 16, 28, .85); border-top: 1px solid var(--vault-border);
-  color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .1em; text-transform: uppercase;
+/* Slim vertical rail, shared by the app, the viewer and the editor. Buttons keep a 44px hit area; the visible chip is
+   drawn by ::before so the rail stays slim. */
+.app-rail, .editor-rail {
+  flex: 0 0 var(--rail-w); width: var(--rail-w); display: flex; flex-direction: column; align-items: center; gap: 0;
+  padding: 4px 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+  background: rgba(19, 16, 28, .92); border-right: 1px solid var(--vault-border);
+  -webkit-app-region: drag;
 }
+.app-rail > *, .editor-rail > * { -webkit-app-region: no-drag; }
+.app-rail > .app-rail__drag, .editor-rail > .app-rail__drag { -webkit-app-region: drag; }
+.app-rail__brand { flex: none; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--vault-gold); font: 800 16px var(--font-sans); -webkit-app-region: drag; }
+.rail-btn, .editor-rail .photo-tool {
+  position: relative; isolation: isolate; flex: none; width: 44px; height: 40px; padding: 0; border: 0; background: transparent;
+  display: flex; align-items: center; justify-content: center; color: var(--vault-text);
+}
+.rail-btn::before, .editor-rail .photo-tool::before {
+  content: ''; position: absolute; z-index: -1; inset: 3px 5px; border-radius: 6px; transition: background-color .12s;
+}
+.rail-btn:hover::before, .editor-rail .photo-tool:hover::before { background: var(--vault-console-raised); }
+.rail-btn:disabled { color: rgba(255,255,255,.28); cursor: default; }
+.rail-btn:disabled::before { background: transparent; }
+.rail-btn[aria-pressed="true"], .rail-btn[aria-expanded="true"].rail-btn--toggle { color: var(--vault-accent); }
+.rail-btn--primary { color: var(--vault-accent-text); }
+.rail-btn--primary::before, .rail-btn--primary:hover::before { background: var(--vault-accent); }
+.rail-btn--chip { font: 700 9px var(--font-mono); letter-spacing: .06em; color: var(--vault-slate); }
+.rail-btn--chip::before { border: 1px solid var(--vault-border-strong); inset: 9px 4px; }
+.rail-divider { flex: none; width: 24px; height: 1px; margin: 4px 0; background: var(--vault-border-strong); }
+
+.app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #albums-container { flex: 1; min-height: 0; }
+
+/* Status line: one slim mono row. */
+.status-bar {
+  flex: none; display: flex; align-items: center; min-height: 22px; padding: 0 10px;
+  background: rgba(19, 16, 28, .85); border-top: 1px solid var(--vault-border);
+  color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Library: far less padding, and the toolbar doubles as the window's drag area, clear of the window buttons. */
+#albums-container .pl-side { flex-basis: 200px; padding: 6px 6px; }
+#albums-container .pl-side__head { margin: 10px 4px 4px; }
+#albums-container .pl-side__item { padding: 4px 6px; min-height: 34px; }
+#albums-container .pl-toolbar { gap: 6px; padding: 4px 8px; padding-right: max(8px, calc(var(--wco-right) + 6px)); min-height: var(--title-bar-h); -webkit-app-region: drag; }
+#albums-container .pl-toolbar :is(button, input, select, label, .pl-seg, a) { -webkit-app-region: no-drag; }
+#albums-container .pl-title h2 { font-size: 15px; margin: 0; }
+#albums-container .pl-filters { padding: 4px 8px; gap: 6px; }
+#albums-container .pl-note { padding: 4px 8px; }
+#albums-container .pl-scroll { padding: 4px 6px 60px; }
+#albums-container .pl-info.is-open { padding: 10px; }
+.sidebar-collapsed #albums-container .pl-side { display: none; }
 
 /* Library sidebar: dark, violet selection. */
 .pl-side { background: transparent; color: var(--vault-text); }
@@ -76,81 +112,80 @@ input[type="range"] { accent-color: var(--vault-accent); }
 #albums-container .pl-selbar .pl-btn, #albums-container .pl-info .pl-btn, #albums-container select.pl-input {
   font: 600 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
 }
-#navigation-drawer { display: none; }
 
-/* Photo editor: Explorer's layout (icon tool rail, bottom bar, filmstrip). */
-.editor-modal { display: none; position: fixed; inset: 0; z-index: 10001; flex-direction: column; overflow: hidden; background: var(--vault-console-bg); }
-.editor-header { display: flex; align-items: center; gap: 8px; padding: 0 16px 0 24px; min-height: 52px; border-bottom: 1px solid var(--vault-border); flex: none; }
-.editor-header h3 { margin: 0 auto 0 0; font: 700 13px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--vault-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.editor-save, .editor-close { position: relative; isolation: isolate; min-height: 44px; min-width: 44px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
-.editor-save { padding: 0 14px; color: var(--vault-accent-text); font: 700 11px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
-.editor-save::before { content: ''; position: absolute; z-index: -1; inset: 9px 0; border-radius: 4px; background: var(--vault-accent); }
-.editor-close { color: var(--vault-slate); }
-.editor-close:hover { color: var(--vault-text); }
-.editor-workspace { display: flex; flex: 1; min-height: 0; }
-.editor-tools { flex: 0 0 60px; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 8px 0; overflow-y: auto; border-right: 1px solid var(--vault-border); }
-.editor-tools .photo-tool {
-  position: relative; isolation: isolate; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent;
-  display: flex; align-items: center; justify-content: center; color: var(--vault-text);
-}
-.editor-tools .photo-tool::before { content: ''; position: absolute; z-index: -1; inset: 4px; border: 1px solid var(--vault-border-strong); border-radius: 4px; transition: background-color .15s; }
-.editor-tools .photo-tool:hover::before { background: var(--vault-console-raised); }
-.editor-tools .photo-tool.is-active { color: var(--vault-accent-text); }
-.editor-tools .photo-tool.is-active::before { background: var(--vault-accent); border-color: transparent; }
-.editor-tools .pe-ai-action-btn { color: var(--ai-text); }
-.editor-tools .pe-ai-action-btn::before { background: var(--ai-tint); border-color: var(--ai-border); }
-.editor-tools .pe-ai-action-btn:hover::before { background: rgba(168, 85, 247, .3); }
-.editor-tools .pe-ai-action-btn.applied::before { border-color: var(--vault-signal-online); }
-.pe-ai-label { font: 800 13px var(--font-sans); text-transform: uppercase; }
+
+/* Photo editor (0.6.0): tools in a slim left rail, the picture gets the rest. Options float over the picture's right
+   side only while a tool needs them; the photo strip is opt-in (F). */
+.editor-modal { display: none; position: fixed; inset: 0; z-index: 10001; flex-direction: row; overflow: hidden; background: var(--vault-console-bg); -webkit-app-region: no-drag; }
+.editor-rail .photo-tool.is-active { color: var(--vault-accent-text); }
+.editor-rail .photo-tool.is-active::before { background: var(--vault-accent); }
+.editor-rail .pe-ai-action-btn { color: var(--ai-text); }
+.editor-rail .pe-ai-action-btn::before { background: var(--ai-tint); }
+.editor-rail .pe-ai-action-btn:hover::before { background: rgba(168, 85, 247, .3); }
+.editor-rail .pe-ai-action-btn.applied::before { box-shadow: inset 0 0 0 1px var(--vault-signal-online); }
+.pe-ai-label { font: 800 12px var(--font-sans); text-transform: uppercase; }
 .ai-applied-badge {
-  position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  position: absolute; top: 2px; right: 4px; width: 12px; height: 12px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: var(--vault-signal-online); color: var(--vault-console-bg); box-shadow: 0 1px 4px rgba(0,0,0,.6);
 }
-.editor-tools__divider { width: 28px; height: 1px; margin: 6px 0; background: var(--vault-border-strong); flex: none; }
-.editor-main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
-.editor-viewport { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: hidden; background: var(--vault-console-surface); }
-#photo-editor-canvas { flex: none; touch-action: none; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.editor-main { position: relative; display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.editor-viewport { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--vault-console-surface); touch-action: none; }
+#photo-editor-canvas { flex: none; touch-action: none; box-shadow: 0 6px 30px rgba(0,0,0,.5); }
 .cursor-indicator { display: none; position: absolute; z-index: 20; pointer-events: none; width: var(--indicator-size, 16px); height: var(--indicator-size, 16px); transform: translate(-50%, -50%); border: 1px solid white; border-radius: 50%; box-shadow: 0 0 0 1px black; }
-/* Tool options appear only for the active tool (data-options), so the bar stays empty otherwise. */
-.editor-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 16px; border-top: 1px solid var(--vault-border); }
+
+/* Floating options: a narrow column on the right, under the window buttons. */
+.editor-panel {
+  position: absolute; z-index: 30; top: calc(var(--title-bar-h) + 6px); right: 6px; width: 228px; max-height: calc(100% - var(--title-bar-h) - 48px);
+  display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; overflow-y: auto;
+  background: rgba(19, 16, 28, .9); border: 1px solid var(--vault-border-strong); border-radius: 8px; backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0,0,0,.45);
+}
+.editor-panel:not(:has(:is(.editor-options > :not([hidden]):not(:empty), #photo-editor-adjustments:not([style*="none"])))) { display: none; }
+.editor-options { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .editor-options:not(:has(> :not([hidden]):not(:empty))) { display: none; }
-#photo-editor-tool-options { display: flex; align-items: center; gap: 10px; }
+#photo-editor-tool-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 #photo-editor-tool-options:empty { display: none; }
-.editor-options label, #photo-editor-tool-options, #photo-editor-adjustments label, .editor-zoom label, .editor-zoom span {
-  display: flex; align-items: center; gap: 8px; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
+.editor-options label, #photo-editor-tool-options, #photo-editor-adjustments label {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
 }
 .editor-options [hidden] { display: none !important; }
 .editor-options input[type="search"], .editor-options select {
-  min-height: 32px; margin: 6px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; padding: 0 8px;
+  min-height: 28px; margin: 3px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; padding: 0 6px; width: 130px;
   background: var(--vault-console-raised); color: var(--vault-text); font: 12px var(--font-sans); text-transform: none; letter-spacing: 0;
 }
-.editor-options input[type="search"] { width: 160px; }
-.editor-options select { max-width: 220px; }
-.editor-main input[type="range"] { min-height: 44px; width: 90px; }
-.editor-main input[type="color"] { width: 44px; height: 44px; border: 0; padding: 6px; background: transparent; cursor: pointer; }
-.editor-main #photo-editor-tool-options button {
-  min-height: 32px; margin: 6px 0; padding: 0 12px; border: 1px solid var(--vault-border-strong); border-radius: 4px;
+.editor-panel input[type="range"] { min-height: 30px; width: 110px; }
+.editor-panel input[type="color"] { width: 36px; height: 30px; border: 0; padding: 2px; background: transparent; cursor: pointer; }
+.editor-panel #photo-editor-tool-options button {
+  min-height: 28px; padding: 0 10px; border: 1px solid var(--vault-border-strong); border-radius: 4px;
   background: transparent; color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
 }
-#photo-editor-adjustments { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 4px 16px; max-height: 30vh; overflow-y: auto; border-top: 1px solid var(--vault-border); }
-#photo-editor-adjustments[hidden] { display: none; }
+#photo-editor-adjustments { flex-direction: column; align-items: stretch; gap: 0; }
+#photo-editor-adjustments[style*="flex"] { display: flex; }
+.pe-filter-row { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
 #photo-editor-adjustments .pe-filter-btn, #photo-editor-adjustments .pe-reset-btn {
-  min-height: 32px; margin: 6px 0; padding: 0 10px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent;
+  min-height: 28px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent;
   color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
 }
 #photo-editor-adjustments .pe-filter-btn.is-on { background: var(--vault-accent); border-color: transparent; color: var(--vault-accent-text); }
-.editor-bottom { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; overflow-x: auto; border-top: 1px solid var(--vault-border); }
-.photo-tool-bottom {
-  position: relative; isolation: isolate; flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; background: transparent;
-  color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
+
+/* Caption: file name, unsaved mark and zoom in one small chip at the bottom left. */
+.editor-caption {
+  position: absolute; z-index: 25; left: 6px; bottom: 6px; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 10px;
+  padding: 2px 4px 2px 10px; border-radius: 6px; background: rgba(11, 8, 19, .72); backdrop-filter: blur(8px);
+  color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .05em;
 }
-.photo-tool-bottom::before { content: ''; position: absolute; z-index: -1; inset: 7px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; transition: background-color .15s; }
-.photo-tool-bottom:hover::before { background: var(--vault-console-raised); }
-.photo-tool-bottom.is-active { color: var(--vault-accent-text); }
-.photo-tool-bottom.is-active::before { background: var(--vault-accent); border-color: transparent; }
-.editor-zoom { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
-.editor-zoom span { min-width: 4.5em; justify-content: flex-end; color: var(--vault-text); }
-#photo-editor-filmstrip { flex: none; display: flex; align-items: center; gap: 8px; min-height: 76px; padding: 8px 16px; overflow-x: auto; border-top: 1px solid var(--vault-border); background: rgba(19, 16, 28, .6); }
+.editor-strip-open .editor-caption { bottom: 84px; }
+.editor-caption__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; color: var(--vault-text); }
+.editor-caption__dirty { color: var(--vault-gold); text-transform: uppercase; }
+.editor-caption__dirty::before { content: '● '; }
+.editor-caption__dirty[hidden] { display: none; }
+.editor-zoom { display: flex; align-items: center; gap: 6px; }
+.editor-zoom input[type="range"] { width: 90px; min-height: 28px; }
+.editor-zoom span { min-width: 4em; text-align: right; color: var(--vault-text); }
+
+/* Photo strip: opt-in, floats along the bottom edge. */
+#photo-editor-filmstrip { position: absolute; z-index: 24; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; height: 76px; padding: 6px 8px; overflow-x: auto; background: rgba(11, 8, 19, .82); border-top: 1px solid var(--vault-border); backdrop-filter: blur(8px); }
+#photo-editor-filmstrip[hidden] { display: none; }
 .editor-main .editor-filmstrip-item { flex: none; padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; opacity: .7; line-height: 0; }
 .editor-main .editor-filmstrip-item:hover { opacity: 1; }
 .editor-main .editor-filmstrip-item img { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; }
@@ -161,30 +196,38 @@ input[type="range"] { accent-color: var(--vault-accent); }
 }
 .editor-filmstrip-nav:hover { background: rgba(255,255,255,.16); }
 
-/* Image viewer: Explorer's uppercase mono toolbar, recognition grouped. */
-.image-viewer-modal .iv-tool-btn, .image-viewer-modal .iv-ai-btn { min-height: 44px; font: 600 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
-.image-viewer-modal .iv-ai-btn { min-height: 30px; margin: 7px 0; }
-.image-viewer-modal .iv-close-btn { min-width: 44px; min-height: 44px; }
-.image-viewer-modal .iv-toolbar { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 48px); }
-.iv-recognize-group { display: flex; align-items: center; gap: 6px; }
-.iv-recognize-group select {
-  min-height: 30px; margin: 7px 0; border: 1px solid var(--vault-border-strong); border-radius: 16px; padding: 0 10px;
-  background: var(--vault-console-raised); color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .04em; text-transform: uppercase;
-}
-.iv-indicator { display: flex; align-items: center; gap: 4px; color: var(--vault-slate); }
-.iv-indicator input { width: 72px; min-height: 44px; }
 .iv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.iv-stats-row { display: flex; gap: 16px; align-items: center; }
-#iv-recognition-status:empty { display: none; }
-#iv-recognition-status { color: var(--vault-text); }
 
-dialog { background: var(--vault-console-surface); color: var(--vault-text); border: 1px solid var(--vault-border-strong); border-radius: 8px; }
+/* Settings (0.6.0): what used to sit in the header. */
+.vp-settings { width: min(460px, 92vw); padding: 14px 16px; }
+.vp-settings h3 { margin: 0 0 8px; font: 700 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.vp-settings section { padding: 8px 0; border-top: 1px solid var(--vault-border); }
+.vp-settings h4 { margin: 0 0 6px; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.vp-settings__roots { list-style: none; margin: 0 0 6px; padding: 0; font: 12px var(--font-mono); color: var(--vault-text); word-break: break-all; }
+.vp-settings__roots li { padding: 2px 0; }
+.vp-settings .vp-settings__row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.vp-settings .vp-settings__row input[type="range"] { width: 150px; min-height: 32px; }
+.vp-settings__keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
+.vp-settings__keys dt { font: 600 11px var(--font-mono); color: var(--vault-gold); }
+.vp-settings__keys dd { margin: 0; color: var(--vault-slate); }
+.vp-settings .pl-dialog__hint { margin: 6px 0 0; font-size: 11.5px; color: var(--vault-slate); }
+
+/* The editor's leave-or-save question. */
+.vp-confirm { max-width: min(440px, 92vw); }
+.vp-confirm p { margin: 0 0 12px; font-size: 13px; line-height: 1.45; }
+.vp-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.vp-confirm__actions button { min-height: 34px; padding: 0 12px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent; color: var(--vault-text); font: 600 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.vp-confirm__actions .is-primary { background: var(--vault-accent); border-color: transparent; color: var(--vault-accent-text); }
+.vp-confirm__actions .is-danger { border-color: var(--vault-danger); color: var(--vault-danger); }
+
+dialog { -webkit-app-region: no-drag; background: var(--vault-console-surface); color: var(--vault-text); border: 1px solid var(--vault-border-strong); border-radius: 8px; }
 dialog form { display: flex; gap: 12px; align-items: center; }
 dialog label { display: flex; flex-direction: column; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 @media (max-width: 959px) {
-  #navigation-drawer { display: inline-flex; }
-  .pl-side { position: fixed; left: 0; top: 44px; bottom: 32px; width: 230px; z-index: 300; transform: translateX(-100%); transition: transform 180ms; background: var(--vault-console-surface); }
+  .pl-side { position: fixed; left: var(--rail-w); top: 0; bottom: 22px; width: 230px; z-index: 300; transform: translateX(calc(-100% - var(--rail-w))); transition: transform 180ms; background: var(--vault-console-surface); }
   .navigation-open .pl-side { transform: translateX(0); }
-  .pl-info.is-open { position: fixed; z-index: 300; right: 0; top: 44px; bottom: 32px; background: var(--vault-console-surface); }
+  .sidebar-collapsed #albums-container .pl-side { display: block; }
+  .pl-info.is-open { position: fixed; z-index: 300; right: 0; top: var(--title-bar-h); bottom: 22px; background: var(--vault-console-surface); }
 }
+.vp-confirm .pl-info__name { display: inline; font-size: inherit; margin: 0; }

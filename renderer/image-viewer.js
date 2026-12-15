@@ -32,275 +32,91 @@
     // Inject styles dynamically to keep everything self-contained and modular
     const styleEl = document.createElement('style');
     styleEl.innerHTML = `
+        /* 0.6.0 (michael, Tue 15 Dec 2026): the photo gets the whole window. Controls live in a slim vertical rail on
+           the left that shows when the pointer moves and fades after a moment of stillness; less common actions sit
+           behind More. Portrait first: nothing spans the width. */
         .image-viewer-modal {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            background: var(--vault-console-bg);
-            z-index: 99999;
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: space-between;
-            color: #ffffff;
-            font-family: var(--font-body, system-ui, sans-serif);
-            user-select: none;
-            opacity: 0;
-            transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-            box-sizing: border-box;
+            position: fixed; inset: 0; z-index: 99999; display: none; overflow: hidden;
+            background: var(--vault-console-bg); color: #fff; font-family: var(--font-body, system-ui, sans-serif);
+            user-select: none; opacity: 0; transition: opacity .2s cubic-bezier(.16, 1, .3, 1); -webkit-app-region: no-drag;
         }
-
-        .image-viewer-modal.active {
-            opacity: 1;
-            display: flex;
-        }
-
-        .iv-top-bar {
-            width: 100%;
-            padding: 16px 28px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            background: var(--vault-console-surface);
-            z-index: 10;
-            box-sizing: border-box;
-        }
-
-        .iv-filename {
-            font-size: 14px;
-            font-weight: 700;
-            letter-spacing: 0.03em;
-            color: var(--vault-accent, #B07CFF);
-            max-width: 65%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            font-family: var(--font-mono, monospace);
-        }
-
-        .iv-close-btn {
-            background: rgba(255, 255, 255, 0.1);
-            border: 1px solid rgba(255,255,255,0.15);
-            color: #ffffff;
-            border-radius: 50%;
-            width: 36px;
-            height: 36px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .iv-close-btn:hover {
-            background: var(--vault-danger, #FF6B7A);
-            border-color: transparent;
-            transform: scale(1.05);
-        }
-
-        .iv-main-container {
-            flex: 1;
-            width: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: relative;
-            overflow: hidden;
-        }
-
+        .image-viewer-modal.active { opacity: 1; display: block; }
+        .iv-main-container { position: absolute; inset: 0; overflow: hidden; }
+        /* The pan surface is the whole stage, not the picture's box: drag anywhere. */
         .iv-image-wrapper {
-            position: relative;
-            max-width: 92%;
-            max-height: 85%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: grab;
-            transition: transform 0.1s ease-out;
-            touch-action: none;
+            position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+            cursor: grab; touch-action: none; transition: transform .1s ease-out;
         }
+        .iv-image-wrapper.is-panning { cursor: grabbing; transition: none; }
+        .iv-image { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; transition: opacity .15s ease; }
+        .iv-has-info .iv-image-wrapper { right: 300px; }
 
-        .iv-image-wrapper:active {
-            cursor: grabbing;
-        }
+        .iv-chrome { transition: opacity .25s ease, transform .25s ease; }
+        .image-viewer-modal:not(.iv-ui) .iv-chrome:not(:focus-within):not(:hover) { opacity: 0; }
+        .image-viewer-modal.iv-panning .iv-chrome { opacity: 0; pointer-events: none; }
 
-        .iv-image {
-            max-width: 100%;
-            max-height: 100%;
-            object-fit: contain;
-            box-shadow: 0 25px 60px rgba(0,0,0,0.6);
-            border-radius: 8px;
-            pointer-events: none;
-            transition: transform 0.2s ease;
+        .iv-rail {
+            position: absolute; z-index: 20; left: 6px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 12px);
+            display: flex; flex-direction: column; align-items: center; padding: 4px 0; overflow-y: auto; scrollbar-width: none;
+            background: rgba(19, 16, 28, .82); border: 1px solid rgba(255,255,255,.1); border-radius: 10px;
+            backdrop-filter: blur(12px); box-shadow: 0 8px 28px rgba(0,0,0,.45);
         }
+        .image-viewer-modal:not(.iv-ui) .iv-rail:not(:focus-within):not(:hover) { transform: translate(-12px, -50%); }
+        .iv-rail .rail-btn.active, .iv-rail .rail-btn.is-on { color: var(--vault-accent, #B07CFF); }
+        .iv-rail .rail-btn.active::before { background: rgba(176, 124, 255, .18); }
+
+        .iv-more {
+            position: absolute; z-index: 21; left: 62px; top: 50%; transform: translateY(-50%); width: 236px;
+            display: none; flex-direction: column; gap: 6px; padding: 10px;
+            background: rgba(19, 16, 28, .94); border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
+            backdrop-filter: blur(12px); box-shadow: 0 8px 28px rgba(0,0,0,.5);
+        }
+        .iv-more.is-open { display: flex; }
+        .iv-more h4 { margin: 4px 0 0; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+        .iv-more select, .iv-more .iv-tool-btn, .iv-more .iv-ai-btn {
+            min-height: 32px; width: 100%; border: 1px solid var(--vault-border-strong, rgba(255,255,255,.14)); border-radius: 6px;
+            padding: 0 10px; background: transparent; color: #fff; font: 600 10px var(--font-mono); letter-spacing: .05em;
+            text-transform: uppercase; text-align: left; display: flex; align-items: center; gap: 8px; cursor: pointer;
+        }
+        .iv-more select { background: var(--vault-console-raised); }
+        .iv-more .iv-tool-btn:hover, .iv-more .iv-ai-btn:hover { background: var(--vault-console-raised); }
+        .iv-more .iv-ai-btn { color: #d8b4fe; background: rgba(168, 85, 247, .12); border-color: rgba(168, 85, 247, .35); position: relative; }
+        .iv-ai-btn.processing { opacity: .5; pointer-events: none; cursor: wait; }
+        .iv-ai-btn.processing::after {
+            content: ''; position: absolute; top: 50%; right: 10px; width: 10px; height: 10px; margin-top: -5px;
+            border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: iv-spin .8s linear infinite;
+        }
+        @keyframes iv-spin { to { transform: rotate(360deg); } }
 
         .iv-nav-btn {
-            position: absolute;
-            top: 50%;
-            transform: translateY(-50%);
-            background: rgba(0, 0, 0, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            color: #ffffff;
-            width: 50px;
-            height: 50px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            z-index: 15;
-            transition: all 0.2s ease;
-            opacity: 0.7;
+            position: absolute; z-index: 15; top: 50%; transform: translateY(-50%); width: 44px; height: 88px; padding: 0;
+            display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px;
+            background: rgba(0, 0, 0, .35); color: #fff; cursor: pointer;
         }
+        .iv-nav-btn:hover { background: var(--vault-accent); color: var(--vt-primary, #0b0813); }
+        .iv-prev-btn { left: 62px; }
+        .iv-next-btn { right: 6px; }
+        .iv-has-info .iv-next-btn { right: 306px; }
 
-        .iv-nav-btn:hover {
-            background: var(--vault-accent);
-            border-color: transparent;
-            color: var(--vt-primary, #0b0813);
-            opacity: 1;
-            transform: translateY(-50%) scale(1.08);
+        .iv-caption {
+            position: absolute; z-index: 20; left: 62px; bottom: 6px; max-width: calc(100% - 124px);
+            display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 3px 10px; border-radius: 6px;
+            background: rgba(11, 8, 19, .7); backdrop-filter: blur(8px);
         }
+        .iv-filename {
+            max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            color: var(--vault-accent, #B07CFF); font: 700 11px var(--font-mono, monospace); letter-spacing: .03em;
+        }
+        .iv-stats { font: 10px var(--font-mono, monospace); color: rgba(255, 255, 255, .6); }
+        #iv-recognition-status:empty { display: none; }
+        #iv-recognition-status { color: #fff; }
 
-        .iv-prev-btn { left: 24px; }
-        .iv-next-btn { right: 24px; }
-
-        .iv-bottom-bar {
-            width: 100%;
-            padding: 16px 24px 20px;
-            background: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0));
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 12px;
-            z-index: 10;
-            box-sizing: border-box;
-        }
-
-        .iv-toolbar {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            background: rgba(19, 16, 28, 0.85);
-            border: 1px solid var(--vault-border, rgba(255, 255, 255, 0.1));
-            padding: 6px 14px;
-            border-radius: 30px;
-            backdrop-filter: blur(12px);
-            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
-        }
-
-        .iv-tool-btn {
-            background: transparent;
-            border: none;
-            color: #ffffff;
-            padding: 6px 10px;
-            border-radius: 16px;
-            cursor: pointer;
-            font-size: 11px;
-            font-weight: 600;
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            transition: all 0.15s ease;
-            opacity: 0.85;
-            font-family: var(--font-body);
-        }
-
-        .iv-tool-btn:hover {
-            background: rgba(255, 255, 255, 0.12);
-            opacity: 1;
-        }
-
-        .iv-tool-btn.active {
-            background: var(--vault-accent);
-            color: var(--vt-primary, #0b0813);
-            opacity: 1;
-        }
-
-        .iv-divider {
-            width: 1px;
-            height: 18px;
-            background: rgba(255,255,255,0.15);
-            margin: 0 2px;
-        }
-
-        .iv-ai-section {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .iv-ai-badge {
-            background: linear-gradient(135deg, #a855f7, #6366f1);
-            color: #ffffff;
-            font-size: 8px;
-            font-weight: 800;
-            text-transform: uppercase;
-            padding: 2px 6px;
-            border-radius: 4px;
-            letter-spacing: 0.05em;
-        }
-
-        .iv-ai-btn {
-            background: rgba(168, 85, 247, 0.15);
-            border: 1px solid rgba(168, 85, 247, 0.35);
-            color: #d8b4fe;
-            border-radius: 16px;
-            padding: 5px 11px;
-            cursor: pointer;
-            font-size: 11px;
-            font-weight: 600;
-            transition: all 0.2s ease;
-            position: relative;
-            font-family: var(--font-body);
-        }
-
-        .iv-ai-btn:hover {
-            background: rgba(168, 85, 247, 0.35);
-            border-color: #a855f7;
-            color: #ffffff;
-            box-shadow: 0 0 12px rgba(168, 85, 247, 0.4);
-        }
-
-        .iv-ai-btn.processing {
-            opacity: 0.5;
-            pointer-events: none;
-            cursor: wait;
-        }
-        .iv-ai-btn.processing::after {
-            content: '';
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            width: 10px;
-            height: 10px;
-            margin-top: -5px;
-            margin-left: -5px;
-            border: 2px solid rgba(255,255,255,0.3);
-            border-top-color: #ffffff;
-            border-radius: 50%;
-            animation: iv-spin 0.8s linear infinite;
-        }
-        @keyframes iv-spin {
-            to { transform: rotate(360deg); }
-        }
-
-        .iv-stats {
-            font-size: 11px;
-            color: rgba(255, 255, 255, 0.5);
-            font-family: var(--font-mono, monospace);
-        }
-        .iv-top-bar .iv-info-btn { margin-left: auto; margin-right: 10px; min-height: 36px; }
-        .iv-tool-btn.is-on { color: var(--vault-accent, #B07CFF); }
-        .iv-info { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; padding: 16px; box-sizing: border-box;
-            overflow-y: auto; background: var(--vault-console-surface, #13101c); border-left: 1px solid rgba(255,255,255,0.12);
-            transform: translateX(100%); visibility: hidden; transition: transform 160ms ease, visibility 160ms; z-index: 5; }
+        .iv-info { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: 300px; padding: calc(var(--title-bar-h, 32px) + 8px) 12px 12px;
+            box-sizing: border-box; overflow-y: auto; background: var(--vault-console-surface, #13101c); border-left: 1px solid rgba(255,255,255,0.12);
+            transform: translateX(100%); visibility: hidden; transition: transform 160ms ease, visibility 160ms; }
         .iv-info.is-open { transform: none; visibility: visible; }
-        .iv-has-info .iv-next-btn { right: 316px; }
-        .iv-has-info .iv-image-wrapper { margin-right: 300px; }
-        @media (prefers-reduced-motion: reduce) { .iv-info { transition: none; } }
-    `;
+        @media (prefers-reduced-motion: reduce) { .iv-info, .iv-chrome, .iv-image-wrapper { transition: none; } }
+        `;
     document.head.appendChild(styleEl);
 
     // Create Modal DOM dynamically
@@ -315,85 +131,44 @@
         modal.setAttribute('aria-label', 'Photo viewer');
 
         modal.innerHTML = `
-            <div class="iv-top-bar">
-                <div class="iv-filename" id="iv-filename-lbl">image.png</div>
-                <button class="iv-tool-btn iv-info-btn" id="iv-btn-info" title="Info (I)" aria-controls="iv-info" aria-expanded="false">
-                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v5m0-8h.01"/></svg>
-                    Info
-                </button>
-                <button class="iv-close-btn" id="iv-btn-close" title="Close (Esc)" aria-label="Close">
-                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                </button>
-            </div>
-
             <div class="iv-main-container">
-                <button class="iv-nav-btn iv-prev-btn" id="iv-btn-prev" title="Previous Image (Left Arrow)" aria-label="Previous image">
-                    <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                </button>
-
                 <div class="iv-image-wrapper" id="iv-img-wrapper">
                     <img class="iv-image" id="iv-img-element" alt="Viewer Content" />
                 </div>
-
-                <button class="iv-nav-btn iv-next-btn" id="iv-btn-next" title="Next Image (Right Arrow)" aria-label="Next image">
-                    <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                </button>
+                <button class="iv-nav-btn iv-prev-btn iv-chrome" id="iv-btn-prev" title="Previous (Left arrow)" aria-label="Previous image"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+                <button class="iv-nav-btn iv-next-btn iv-chrome" id="iv-btn-next" title="Next (Right arrow)" aria-label="Next image"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
                 <aside class="iv-info" id="iv-info" aria-label="Photo details" inert><div id="iv-info-content"></div></aside>
             </div>
-
-            <div class="iv-bottom-bar">
-                <div class="iv-toolbar">
-                    <button class="iv-tool-btn" id="iv-btn-zoomin" title="Zoom In (+)">
-                        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
-                        Zoom In
-                    </button>
-                    <button class="iv-tool-btn" id="iv-btn-zoomout" title="Zoom Out (-)">
-                        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
-                        Zoom Out
-                    </button>
-                    <button class="iv-tool-btn" id="iv-btn-zoomreset" title="Reset View">
-                        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="M21 3l-7 7"></path><path d="M3 21l7-7"></path></svg>
-                        Reset
-                    </button>
-
-                    <div class="iv-divider"></div>
-
-                    <button class="iv-tool-btn" id="iv-btn-slideshow" title="Toggle Auto Slideshow">
-                        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                        Slideshow
-                    </button>
-
-                    <button class="iv-tool-btn" id="iv-btn-open-editor" title="Open in Canvas Photo Editor">
-                        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                        Edit Photo
-                    </button>
-
-                    <div class="iv-divider"></div>
-
-                    <div class="iv-recognize-group">
-                        <select id="iv-gallery" aria-label="Recognition gallery">
-                            <option value="">Choose gallery</option>
-                            <option value="amd">People</option>
-                            <option value="gallery">Performers</option>
-                            <option value="celebrities">Celebrities</option>
-                        </select>
-                        <button class="iv-tool-btn" id="iv-recognize">
-                            <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                            Recognize people
-                        </button>
-                        <label class="iv-indicator" title="Indicator size"><span class="iv-sr">Indicator size</span><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></svg><input id="iv-indicator-size" type="range" min="4" max="64" value="16"></label>
-                    </div>
-
-                    <div class="iv-divider"></div>
-
-                    <div class="iv-ai-section">
-                        <span class="iv-ai-badge">AI Core</span>
-                        <button class="iv-ai-btn" id="iv-btn-ai-upscale" title="Real-ESRGAN AI Super-Resolution (4x)">Super-Res</button>
-                        <button class="iv-ai-btn" id="iv-btn-ai-denoise" title="ImageMagick Median Denoise">Denoise</button>
-                        <button class="iv-ai-btn" id="iv-btn-ai-edge" title="ImageMagick Edge Detection">Edge detect</button>
-                    </div>
-                </div>
-                <div class="iv-stats-row"><span class="iv-stats" id="iv-stats-lbl">Image size: --x-- | Zoom: 100%</span><span id="iv-recognition-status" class="iv-stats" role="status" aria-live="polite"></span></div>
+            <nav class="iv-rail iv-chrome" aria-label="Viewer">
+                <button class="rail-btn" id="iv-btn-close" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg></button>
+                <button class="rail-btn" id="iv-btn-info" title="Info (I)" aria-label="Info" aria-controls="iv-info" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v5m0-8h.01"/></svg></button>
+                <span class="rail-divider" aria-hidden="true"></span>
+                <button class="rail-btn" id="iv-btn-zoomin" title="Zoom In (+)" aria-label="Zoom In"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/></svg></button>
+                <button class="rail-btn" id="iv-btn-zoomout" title="Zoom Out (-)" aria-label="Zoom Out"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></svg></button>
+                <button class="rail-btn" id="iv-btn-zoomreset" title="Fit (0)" aria-label="Fit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+                <span class="rail-divider" aria-hidden="true"></span>
+                <button class="rail-btn" id="iv-btn-slideshow" title="Slideshow (Space)" aria-label="Slideshow" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg></button>
+                <button class="rail-btn" id="iv-btn-open-editor" title="Edit Photo" aria-label="Edit Photo"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
+                <button class="rail-btn" id="iv-btn-more" title="More" aria-label="More" aria-controls="iv-more" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+            </nav>
+            <div class="iv-more" id="iv-more" role="group" aria-label="More">
+                <h4>Recognize people</h4>
+                <select id="iv-gallery" aria-label="Recognition gallery">
+                    <option value="">Choose gallery</option>
+                    <option value="amd">People</option>
+                    <option value="gallery">Performers</option>
+                    <option value="celebrities">Celebrities</option>
+                </select>
+                <button class="iv-tool-btn" id="iv-recognize">Recognize people</button>
+                <h4>AI</h4>
+                <button class="iv-ai-btn" id="iv-btn-ai-upscale" title="Real-ESRGAN AI Super-Resolution (4x)">Super-Res</button>
+                <button class="iv-ai-btn" id="iv-btn-ai-denoise" title="ImageMagick Median Denoise">Denoise</button>
+                <button class="iv-ai-btn" id="iv-btn-ai-edge" title="ImageMagick Edge Detection">Edge detect</button>
+            </div>
+            <div class="iv-caption iv-chrome">
+                <span class="iv-filename" id="iv-filename-lbl">image.png</span>
+                <span class="iv-stats" id="iv-stats-lbl">Image size: --x-- | Zoom: 100%</span>
+                <span id="iv-recognition-status" class="iv-stats" role="status" aria-live="polite"></span>
             </div>
         `;
 
@@ -422,14 +197,38 @@
         const indicator = document.createElement('div');
         indicator.className = 'cursor-indicator';
         viewport.appendChild(indicator);
-        const indicatorSize = el('iv-indicator-size');
-        indicatorSize.value = window.appSettings.viewerIndicatorSize || 16;
-        indicator.style.setProperty('--indicator-size', `${indicatorSize.value}px`);
-        indicatorSize.addEventListener('input', () => {
-            indicator.style.setProperty('--indicator-size', `${indicatorSize.value}px`);
-            window.appSettings.viewerIndicatorSize = Number(indicatorSize.value);
-            window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
+        const setIndicator = () => indicator.style.setProperty('--indicator-size', `${window.markerSize('viewerIndicatorSize')}px`);
+        setIndicator();
+        window.addEventListener('photos-marker-size', setIndicator);
+
+        // Chrome (rail, arrows, caption) shows while the pointer moves and fades after IDLE_MS of stillness; it stays
+        // while hovered or focused, and while More is open.
+        const moreBtn = el('iv-btn-more');
+        const more = el('iv-more');
+        let idleTimer = null;
+        const IDLE_MS = 1800;
+        const showChrome = () => {
+            modal.classList.add('iv-ui');
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => { if (!more.classList.contains('is-open')) modal.classList.remove('iv-ui'); }, IDLE_MS);
+        };
+        window.photoViewerShowChrome = showChrome;
+        modal.addEventListener('pointermove', event => { if (!isDragging && event.pointerType !== 'touch') showChrome(); });
+        modal.addEventListener('focusin', showChrome);
+        const setMoreOpen = open => {
+            more.classList.toggle('is-open', open);
+            moreBtn.setAttribute('aria-expanded', String(open));
+            if (open) { showChrome(); more.querySelector('select, button')?.focus(); }
+            else showChrome();
+        };
+        moreBtn.addEventListener('click', () => setMoreOpen(!more.classList.contains('is-open')));
+        modal.addEventListener('pointerdown', event => {
+            if (more.classList.contains('is-open') && !event.target.closest('#iv-more, #iv-btn-more')) setMoreOpen(false);
         });
+        more.addEventListener('keydown', event => {
+            if (event.key === 'Escape') { event.stopPropagation(); setMoreOpen(false); moreBtn.focus(); }
+        });
+        window.photoViewerCloseMore = () => setMoreOpen(false);
         viewport.addEventListener('pointermove', event => {
             const rect = viewport.getBoundingClientRect();
             indicator.style.left = `${event.clientX - rect.left}px`;
@@ -582,9 +381,11 @@
                     clearInterval(slideshowTimer);
                     slideshowTimer = null;
                     slideshowBtn.classList.remove('active');
+                    slideshowBtn.setAttribute('aria-pressed', 'false');
                     if (window.showToast) window.showToast('Slideshow stopped', 'info');
                 } else {
                     slideshowBtn.classList.add('active');
+                    slideshowBtn.setAttribute('aria-pressed', 'true');
                     if (window.showToast) window.showToast('Slideshow started (3.5s per image)', 'info');
                     slideshowTimer = setInterval(() => {
                         navigateImage(1);
@@ -598,8 +399,9 @@
             if (slideshowTimer) {
                 clearInterval(slideshowTimer);
                 slideshowTimer = null;
-                if (slideshowBtn) slideshowBtn.classList.remove('active');
+                if (slideshowBtn) { slideshowBtn.classList.remove('active'); slideshowBtn.setAttribute('aria-pressed', 'false'); }
             }
+            window.photoViewerCloseMore();
             modal.classList.remove('active');
             modal.style.display = 'none';
             window.setPhotosBackgroundInert(false);
@@ -618,7 +420,7 @@
         if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => adjustZoom(-0.2));
         if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => resetView());
 
-        // Pan/Drag functionality
+        // Pan: the wrapper fills the stage, so a drag works anywhere on it (0.5.0 only took the picture's middle half).
         if (wrapper) {
             wrapper.addEventListener('pointerdown', (e) => {
                 if (e.button !== 0) return;
@@ -626,8 +428,16 @@
                 viewRevision++;
                 isDragging = true;
                 wrapper.setPointerCapture(e.pointerId);
+                wrapper.classList.add('is-panning');
+                modal.classList.add('iv-panning');
                 startX = e.clientX - translateX;
                 startY = e.clientY - translateY;
+            });
+            wrapper.addEventListener('dblclick', (e) => {
+                const rect = wrapper.parentElement.getBoundingClientRect();
+                const actual = img.naturalWidth && img.offsetWidth ? img.naturalWidth / img.offsetWidth : 1;
+                if (Math.abs(scale - 1) > 0.01 || actual <= 1.01) resetView();
+                else zoomAt(actual / scale, e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2);
             });
         }
 
@@ -638,10 +448,14 @@
             updateTransform();
         });
 
-        window.addEventListener('pointerup', () => {
+        const endPan = () => {
+            if (!isDragging) return;
             isDragging = false;
-        });
-        window.addEventListener('pointercancel', () => { isDragging = false; });
+            wrapper.classList.remove('is-panning');
+            modal.classList.remove('iv-panning');
+        };
+        window.addEventListener('pointerup', endPan);
+        window.addEventListener('pointercancel', endPan);
 
         // Mouse Wheel Zoom
         if (modal) {
@@ -885,6 +699,7 @@
         });
         loadImage(imagesInGrid[targetIndex].item, targetIndex);
         el('iv-btn-close').focus();
+        if (window.photoViewerShowChrome) window.photoViewerShowChrome();
         window.addEventListener('keydown', handleKeydown);
     };
 

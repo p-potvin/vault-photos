@@ -319,15 +319,11 @@
                 coverHtml('album:' + a.id, window.vf.itemsOf(a.id), a.name, false), S.view === 'album' && S.album && S.album.id === a.id)).join('') || '<div class="pl-side__empty">No albums yet</div>'}
             <div class="pl-side__head">Folders</div>
             ${(S.folders || []).map(f => item('folder:' + f.path, f.name, null, icon('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
-                S.view === 'folder' && S.folder === f.path)).join('') || `<div class="pl-side__empty">${roots().length ? 'No subfolders' : 'Choose photo folders above.'}</div>`}`;
+                S.view === 'folder' && S.folder === f.path)).join('') || `<div class="pl-side__empty">${roots().length ? 'No subfolders' : 'Choose photo folders in Settings.'}</div>`}`;
         side.querySelectorAll('.pl-side__item').forEach(d => {
             d.addEventListener('click', () => {
                 saveScroll();
-                document.body.classList.remove('navigation-open');
-                const toggle = document.getElementById('navigation-drawer');
-                if (toggle) toggle.setAttribute('aria-expanded', 'false');
-                window.syncPhotosDrawer();
-                if (window.innerWidth < 960 && toggle) toggle.focus();
+                if (window.closePhotosDrawer) window.closePhotosDrawer(true);
                 const k = d.dataset.key;
                 if (k === 'library') { S.zoom = S.zoom || 'days'; show('library'); }
                 else if (k === 'places') show('places');
@@ -454,7 +450,7 @@
         if (S.error) text = S.error;
         else if (S.offline) text = filtering() ? 'Catalog offline: filters need the catalog; showing the folders on disk, by file date.'
             : 'Catalog offline: photos from the folders on disk, by file date; People unavailable.';
-        else if (!roots().length && S.view === 'library') text = 'Choose photo folders above.';
+        else if (!roots().length && S.view === 'library') text = 'Choose photo folders in Settings.';
         n.textContent = text;
         if (S.error) {
             const retry = document.createElement('button');
