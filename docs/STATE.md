@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Mon, 14 Dec 2026 14:05 (Claude Opus 5.5, Clopeux-Desktop: places and map, 0.5.0)
+Last updated: Tue, 15 Dec 2026 (Claude Opus 5.5, cloud: more room for the photo, 0.6.0)
 
 ## Mandate
 
@@ -13,6 +13,18 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.6.0** (#10, Tue 15 Dec, michael's feedback of the same day): more room for the photo. No Windows title or menu
+  bar (`titleBarStyle: 'hidden'` with the native window buttons kept over the top-right corner); a 48 px rail on the
+  left (menu, SFW / NSFW chip, Settings). **Settings** (gear or Ctrl+,) holds what the old header did: photo folders,
+  content, language, and the viewer / editor pointer-marker sizes. The window drags by the rail and the library
+  toolbar. Viewer: full-window photo that fits by default, the whole stage drags the picture, a slim floating rail
+  that hides after 1.8 s without the mouse, rarer actions (gallery, Recognize, AI) under More, double-click = fit / 100 %.
+  Editor: slim tool rail on the left, options float top right only when a tool has some, photo strip opt-in (F),
+  **Esc never closes the editor**, undo / redo (50 steps, Ctrl+Z / Ctrl+Y, one step per slider drag), "Unsaved"
+  mark, and a Keep editing / Discard / Save copy question before closing, changing photo or quitting the app with
+  unsaved edits. Tests: `npm test` (UI test covers drag from the stage edge, More, undo / redo, Esc, the question,
+  Settings); font list falls back to `fc-list` off Windows so the suite runs on Linux.
+- **0.5.0** (#9, merged Mon 14 Dec): Places in the sidebar with the offline world map (details in git history).
 - **0.4.0** on `main` (#7 SFW / NSFW switch and filter chips, #8 plan phases 9-10, both merged Sun 13 Dec): Electron app; library, albums, favorites, image viewer (zoom, pan, slideshow), editor
   (saves a new PNG beside the original), denoise and edge detection (ImageMagick) and super-resolution
   (Real-ESRGAN from Vault Commander), People through the gateway's `/v1/faces/who`. Looks like vault-explorer's
@@ -34,17 +46,6 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## In flight
 
-- **PR #9 (0.5.0, branch `claude/places-map`, Claude Opus 5.5 on Clopeux-Desktop, Mon 14 Dec 2026):** plan phase 3
-  in the app. **Places** in the sidebar: a summary, an offline world map and the places grouped by country (counts,
-  newest picture as cover); a place, a country or a map dot filters the library (`place` / `country`, shown as a chip
-  with the name). Map: inline SVG from `renderer/world-110m.js` (Natural Earth 1:110m countries, public domain, 52 KB,
-  built by `scripts/build-world.js`), equirectangular, dots sized by the square root of the count, merged on a 36 px
-  screen grid (zoom splits them; a cluster click zooms in), countries with photos shaded, 44 px hit areas. The Info
-  panel names the place (`place, region, country`), never the coordinates. `/v1/photos/places` goes through the same
-  SFW-scoped read as library / timeline / facets (`sfw=1` in SFW). Gateway down: the Places item hides. Checked on the
-  PC Mon 14 Dec on `F:\Photos`: SFW 546 photos in 44 places, 9 countries (16 dots at the first zoom); NSFW 562 in 50
-  places, 10 countries; a place filter (Saint-Joseph, 113 / 114 photos) and the Info panel's place name work; no page
-  errors. Tests: `npm test` (foundation 11, UI 3, axe on the Places view).
 - **vault-raggae#243 (v0.67.1, michael merges):** places' mean positions rounded to 2 decimals (~1 km). The app
   needs no change for it.
 
@@ -53,8 +54,8 @@ and People through the vault-raggae gateway and works on local folders when the 
 Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **4** -> 5 -> 7 -> 9 -> 8 -> 10
 (9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 
-1. #9 waits for michael's review and merge (his call, Mon 14 Dec 2026, though this repo is Owner: agents). After it
-   merges, on the PC: pull `main` (nothing to build or restart; the app reads the servers already live).
+1. On the PC: pull `main` and restart the app (`npm start`) for 0.6.0; nothing to build. Not checked on Windows yet:
+   the native window buttons over the dark corner, and window drag from the rail.
 2. Phase 4 (content search over the album) is next in the plan's order; phase 6 (viewer) still owes people boxes in
    the Info panel (the place name is done in 0.5.0).
 3. A camera filter walks the `taken` index (33-45 ms): an index on `photo_meta(model, taken)` in vault-raggae if it
@@ -67,6 +68,10 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **
 
 ## Decisions on record
 
+- Tue, 15 Dec 2026, Claude (michael's feedback): native window buttons kept (snap layouts) instead of drawing our
+  own; the SFW / NSFW chip stays on the rail as a visible safety cue; the viewer has no window-drag area because drag
+  areas swallow the mouse and the whole stage is for panning; small photos fit without upscaling; the editor's tool
+  rail stays visible (tools are the editor), only the viewer's hides.
 - Mon, 14 Dec 2026, Claude: the map's outline is a checked-in, pre-projected SVG path file (equirectangular, 0.1
   degree steps) rather than GeoJSON parsed at start: 52 KB, nothing to fetch or parse. Clusters show how many places
   they hold; a click on one zooms in, and at the closest zoom filters by its country.

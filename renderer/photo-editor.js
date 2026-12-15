@@ -13,7 +13,7 @@
 
 (function () {
     const FILMSTRIP_WINDOW_SIZE = 15;
-    const HISTORY_MAX = 20;
+    const HISTORY_MAX = 50;
 
     let currentPhotos = [];
     let currentPhotoIndex = -1;
@@ -32,8 +32,14 @@
     let activeAiEffect = null;
     let filmstripEl = null;
 
-    // Undo history — dataURLs of the working image before each commit.
-    let history = [];
+    // Edit history (0.6.0): every change records the state before it, so Undo and Redo walk back and forth and the
+    // editor knows when there are unsaved changes. A snapshot holds the baked image (an Image that is never changed
+    // once made, so it is shared, not copied), the live adjustments and the AI effect shown.
+    let undoStack = [];
+    let redoStack = [];
+    let snapshotId = 0;     // id of the state on screen
+    let savedId = 0;        // id of the state last loaded or saved
+    let nextSnapshotId = 1;
 
     // Live (unbaked) adjustments
     const state = {
@@ -134,14 +140,86 @@
         }
     }
 
-    // ── History / Undo ──────────────────────────────────────────────────────
+    // ── History: undo / redo and unsaved changes ────────────────────────────
+    function snapshot() {
+        return { id: snapshotId, img, state: { ...state }, ai: activeAiEffect };
+    }
+
+    /** Call before a change: remembers how things were, drops the redo branch, and marks the photo changed. */
     function pushHistory() {
-        const c = getCanvas();
-        if (!c) return;
-        try {
-            history.push(c.toDataURL('image/png'));
-            if (history.length > HISTORY_MAX) history.shift();
-        } catch (_) { /* tainted canvas etc. */ }
+        if (!img) return;
+        undoStack.push(snapshot());
+        if (undoStack.length > HISTORY_MAX) undoStack.shift();
+        redoStack = [];
+        snapshotId = nextSnapshotId++;
+        syncHistoryUi();
+    }
+
+    /** Forget the last pushHistory() when the change did not happen after all (an arrow too short to draw). */
+    function dropLastHistory() {
+        const last = undoStack.pop();
+        if (last) snapshotId = last.id;
+        syncHistoryUi();
+    }
+
+    function resetHistory() {
+        undoStack = [];
+        redoStack = [];
+        snapshotId = savedId = nextSnapshotId++;
+        syncHistoryUi();
+    }
+
+    const isDirty = () => snapshotId !== savedId;
+    window.photoEditorDirty = () => editorOpen() && isDirty();
+
+    function syncInputsFromState() {
+        for (const key of ['brightness', 'contrast', 'saturate', 'exposure', 'blur', 'sharpen', 'highlights', 'shadows', 'warmth']) {
+            const input = el(`pe-${key}`);
+            if (input) input.value = state[key];
+        }
+        for (const key of ['grayscale', 'sepia', 'invert']) {
+            const button = el(`pe-${key}`);
+            if (!button) continue;
+            button.classList.toggle('is-on', state[key] > 0);
+            button.setAttribute('aria-pressed', String(state[key] > 0));
+        }
+    }
+
+    function restore(snap) {
+        const sizeBefore = getOutputSize();
+        img = snap.img;
+        Object.assign(state, snap.state);
+        snapshotId = snap.id;
+        syncInputsFromState();
+        if (snap.ai) setAiButtonApplied(snap.ai); else clearAiButtonVisuals();
+        dragStart = dragCur = null;
+        renderCanvas();
+        const sizeAfter = getOutputSize();
+        if (sizeBefore.w !== sizeAfter.w || sizeBefore.h !== sizeAfter.h) fitImageToScreen();
+        syncHistoryUi();
+    }
+
+    function undo() {
+        if (!undoStack.length) { if (window.showToast) window.showToast('Nothing to undo', 'info'); return; }
+        redoStack.push(snapshot());
+        restore(undoStack.pop());
+        if (window.showToast) window.showToast('Undone (Ctrl+Z)', 'info');
+    }
+
+    function redo() {
+        if (!redoStack.length) { if (window.showToast) window.showToast('Nothing to redo', 'info'); return; }
+        undoStack.push(snapshot());
+        restore(redoStack.pop());
+        if (window.showToast) window.showToast('Redone (Ctrl+Y)', 'info');
+    }
+
+    function syncHistoryUi() {
+        const undoBtn = el('photo-editor-undo');
+        const redoBtn = el('photo-editor-redo');
+        if (undoBtn) undoBtn.disabled = !undoStack.length;
+        if (redoBtn) redoBtn.disabled = !redoStack.length;
+        const dirty = el('photo-editor-dirty');
+        if (dirty) dirty.hidden = !isDirty();
     }
 
     function resetLiveState() {
@@ -187,23 +265,6 @@
         }
     }
 
-    function undo() {
-        if (!history.length) {
-            if (window.showToast) window.showToast('Nothing to undo', 'info');
-            return;
-        }
-        const url = history.pop();
-        const prev = new Image();
-        prev.onload = () => {
-            img = prev;
-            resetLiveState();
-            clearAiButtonVisuals();
-            renderCanvas();
-            if (window.showToast) window.showToast('Undone (Ctrl+Z)', 'info');
-        };
-        prev.src = url;
-    }
-
     // Bake whatever is currently visible into the working image.
     function flatten(afterLoad, recordHistory = true) {
         const c = getCanvas();
@@ -238,8 +299,8 @@
         if (!container) return;
 
         const containerRect = container.getBoundingClientRect();
-        const availW = Math.max(150, containerRect.width - 48);
-        const availH = Math.max(150, containerRect.height - 48);
+        const availW = Math.max(150, containerRect.width - 16);
+        const availH = Math.max(150, containerRect.height - 16);
 
         const { w, h } = getOutputSize();
         const scaleX = availW / w;
@@ -512,6 +573,7 @@
                     if (window.showToast) window.showToast('Arrow added', 'success');
                 }, false);
             } else {
+                dropLastHistory();
                 renderCanvas();
             }
             dragStart = dragCur = null;
@@ -523,7 +585,8 @@
         const revision = ++loadRevision;
         const c = getCanvas();
         if (!c || !item) return;
-        history = [];
+        img = null;
+        resetHistory();
         dragStart = dragCur = null;
         clearAiButtonVisuals();
 
@@ -571,8 +634,8 @@
         };
         loaded.src = originalImageSrc;
 
-        const title = document.querySelector('#photo-editor-modal h3');
-        if (title) title.innerText = item.name;
+        const title = el('photo-editor-title');
+        if (title) { title.textContent = item.name || ''; title.title = item.path || ''; }
     }
 
     function populateFilmstrip() {
@@ -599,11 +662,7 @@
             leftBtn.title = `Previous (${startIdx} more)`;
             leftBtn.setAttribute('aria-label', leftBtn.title);
             leftBtn.className = 'editor-filmstrip-nav';
-            leftBtn.addEventListener('click', () => {
-                currentPhotoIndex = Math.max(0, currentPhotoIndex - FILMSTRIP_WINDOW_SIZE);
-                loadPhoto(currentPhotos[currentPhotoIndex]);
-                populateFilmstrip();
-            });
+            leftBtn.addEventListener('click', () => goToPhoto(Math.max(0, currentPhotoIndex - FILMSTRIP_WINDOW_SIZE)));
             filmstripEl.appendChild(leftBtn);
         }
 
@@ -620,11 +679,7 @@
             if (idx === currentPhotoIndex) {
                 button.classList.add('is-active');
             }
-            button.addEventListener('click', () => {
-                currentPhotoIndex = idx;
-                loadPhoto(currentPhotos[idx]);
-                populateFilmstrip();
-            });
+            button.addEventListener('click', () => goToPhoto(idx));
             button.appendChild(thumb);
             filmstripEl.appendChild(button);
         }
@@ -636,11 +691,7 @@
             rightBtn.title = `Next (${total - endIdx} more)`;
             rightBtn.setAttribute('aria-label', rightBtn.title);
             rightBtn.className = 'editor-filmstrip-nav';
-            rightBtn.addEventListener('click', () => {
-                currentPhotoIndex = Math.min(total - 1, currentPhotoIndex + FILMSTRIP_WINDOW_SIZE);
-                loadPhoto(currentPhotos[currentPhotoIndex]);
-                populateFilmstrip();
-            });
+            rightBtn.addEventListener('click', () => goToPhoto(Math.min(total - 1, currentPhotoIndex + FILMSTRIP_WINDOW_SIZE)));
             filmstripEl.appendChild(rightBtn);
         }
     }
@@ -768,7 +819,7 @@
         }
         currentTool = tool;
         dragStart = dragCur = null;
-        document.querySelectorAll('.photo-tool:not(.pe-ai-action-btn), .photo-tool-bottom').forEach(btn => {
+        document.querySelectorAll('.photo-tool:not(.pe-ai-action-btn)').forEach(btn => {
             const isActive = btn.dataset.tool === tool;
             btn.classList.toggle('is-active', isActive);
             btn.setAttribute('aria-pressed', String(isActive));
@@ -800,42 +851,136 @@
         if (!c || !img) return;
         renderCanvas();
         const item = currentPhotos[currentPhotoIndex];
+        const savingId = snapshotId;
         try {
             const res = await window.electronAPI.saveEditedImage({
                 originalPath: item ? item.path : null,
                 dataUrl: c.toDataURL('image/png'),
             });
             if (res && res.success) {
+                savedId = savingId;
+                syncHistoryUi();
                 if (window.showToast) window.showToast(`Saved copy: ${res.outputPath}`, 'success');
                 if (typeof window.renderAlbums === 'function' && window.currentTab === 'photoalbums') {
                     window.renderAlbums();
                 } else if (typeof window.applyFilters === 'function') {
                     window.applyFilters();
                 }
-            } else {
-                if (window.showToast) window.showToast('Save failed: ' + ((res && res.error) || 'unknown'), 'error');
+                return true;
             }
+            if (window.showToast) window.showToast('Save failed: ' + ((res && res.error) || 'unknown'), 'error');
         } catch (e) {
             if (window.showToast) window.showToast('Save failed: ' + e.message, 'error');
         }
+        return false;
+    }
+
+    // ── Leaving with unsaved changes ────────────────────────────────────────
+    function editorOpen() {
+        const modal = el('photo-editor-modal');
+        return !!modal && modal.style.display === 'flex';
+    }
+
+    /** Resolves true when it is fine to leave the photo on screen: nothing unsaved, saved now, or discarded. */
+    function confirmLeave(action) {
+        if (!isDirty()) return Promise.resolve(true);
+        return new Promise(resolve => {
+            const dialog = document.createElement('dialog');
+            dialog.className = 'pl-dialog vp-confirm';
+            dialog.setAttribute('aria-labelledby', 'pe-leave-title');
+            const name = currentPhotos[currentPhotoIndex]?.name || 'this photo';
+            const p = document.createElement('p');
+            p.id = 'pe-leave-title';
+            const strong = document.createElement('b');
+            strong.className = 'pl-info__name';
+            strong.textContent = name;
+            const line = document.createElement('span');
+            line.textContent = 'has unsaved changes.';
+            const ask = document.createElement('span');
+            ask.textContent = action === 'close' ? 'Close the editor without saving them?'
+                : action === 'quit' ? 'Close Vault Photos without saving them?' : 'Open another photo without saving them?';
+            p.append(strong, ' ', line, document.createElement('br'), ask);
+            const actions = document.createElement('div');
+            actions.className = 'vp-confirm__actions';
+            const button = (label, value, cls) => {
+                const b = document.createElement('button');
+                b.type = 'button'; b.textContent = label; b.dataset.value = value;
+                if (cls) b.className = cls;
+                b.addEventListener('click', () => dialog.close(value));
+                actions.append(b);
+                return b;
+            };
+            const keep = button('Keep editing', 'keep');
+            button('Discard changes', 'discard', 'is-danger');
+            button('Save copy', 'save', 'is-primary');
+            dialog.append(p, actions);
+            document.body.append(dialog);
+            dialog.addEventListener('close', async () => {
+                const choice = dialog.returnValue;
+                dialog.remove();
+                if (choice === 'discard') resolve(true);
+                else if (choice === 'save') resolve(await saveImage());
+                else resolve(false);
+            });
+            dialog.showModal();
+            keep.focus();
+        });
+    }
+
+    async function closeEditor() {
+        if (!(await confirmLeave('close'))) return;
+        const modal = el('photo-editor-modal');
+        if (modal) modal.style.display = 'none';
+        resetHistory();
+        window.setPhotosBackgroundInert(false);
+        if (returnFocus && returnFocus.isConnected) returnFocus.focus();
+    }
+
+    async function goToPhoto(index) {
+        if (index === currentPhotoIndex || !currentPhotos[index]) return;
+        if (!(await confirmLeave('switch'))) return;
+        currentPhotoIndex = index;
+        loadPhoto(currentPhotos[index]);
+        populateFilmstrip();
+    }
+
+    function setStripOpen(open) {
+        const strip = el('photo-editor-filmstrip');
+        const button = el('photo-editor-strip');
+        if (!strip) return;
+        strip.hidden = !open;
+        el('photo-editor-modal').classList.toggle('editor-strip-open', open);
+        if (button) button.setAttribute('aria-pressed', String(open));
+        window.appSettings.editorStripOpen = open;
+        window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
     }
 
     // ── Listeners ───────────────────────────────────────────────────────────
     function setupListeners() {
         const closeBtn = el('photo-editor-close');
-        if (closeBtn) {
-            closeBtn.addEventListener('click', () => {
-                const modal = el('photo-editor-modal');
-                if (modal) modal.style.display = 'none';
-                window.setPhotosBackgroundInert(false);
-                if (returnFocus && returnFocus.isConnected) returnFocus.focus();
-            });
-        }
+        if (closeBtn) closeBtn.addEventListener('click', closeEditor);
+        el('photo-editor-undo').addEventListener('click', undo);
+        el('photo-editor-redo').addEventListener('click', redo);
+        el('photo-editor-strip').addEventListener('click', () => setStripOpen(el('photo-editor-filmstrip').hidden));
+        // Closing the window with unsaved edits: main.js asks (will-prevent-unload).
+        let leaving = false;
+        window.addEventListener('beforeunload', event => {
+            if (!leaving && editorOpen() && isDirty()) { event.preventDefault(); event.returnValue = false; }
+        });
+        // Closing the window with unsaved edits asks the same question as closing the editor, Save copy included.
+        let askingToQuit = false;
+        window.electronAPI?.onCloseRequested?.(async () => {
+            if (askingToQuit || document.querySelector('dialog.vp-confirm')) return;
+            askingToQuit = true;
+            try {
+                if (await confirmLeave('quit')) { leaving = true; window.electronAPI.closeWindow(); }
+            } finally { askingToQuit = false; }
+        });
 
         const saveBtn = el('photo-editor-save');
         if (saveBtn) saveBtn.addEventListener('click', saveImage);
 
-        document.querySelectorAll('.photo-tool, .photo-tool-bottom').forEach(btn => {
+        document.querySelectorAll('.photo-tool').forEach(btn => {
             btn.addEventListener('click', () => setActiveTool(btn.dataset.tool));
         });
 
@@ -846,6 +991,12 @@
                 if (event.button !== 0) return;
                 event.preventDefault();
                 c.setPointerCapture(event.pointerId);
+                onPointerDown(event);
+            });
+            c.parentElement.addEventListener('pointerdown', event => {
+                if (event.button !== 0 || event.target !== c.parentElement || currentTool !== 'move' || !img) return;
+                event.preventDefault();
+                c.parentElement.setPointerCapture(event.pointerId);
                 onPointerDown(event);
             });
             window.addEventListener('pointermove', onPointerMove);
@@ -880,21 +1031,13 @@
             const indicator = document.createElement('div');
             indicator.className = 'cursor-indicator';
             viewport.appendChild(indicator);
-            const size = el('editor-indicator-size');
-            size.value = window.appSettings.editorIndicatorSize || 16;
-            indicatorSize = Number(size.value);
-            indicator.style.setProperty('--indicator-size', `${size.value}px`);
-            window.addEventListener('photos-settings-ready', () => {
-                size.value = window.appSettings.editorIndicatorSize || 16;
-                indicatorSize = Number(size.value);
-                indicator.style.setProperty('--indicator-size', `${size.value}px`);
-            });
-            size.addEventListener('input', () => {
-                indicatorSize = Number(size.value);
-                indicator.style.setProperty('--indicator-size', `${size.value}px`);
-                window.appSettings.editorIndicatorSize = Number(size.value);
-                window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
-            });
+            const setIndicator = () => {
+                indicatorSize = window.markerSize('editorIndicatorSize');
+                indicator.style.setProperty('--indicator-size', `${indicatorSize}px`);
+            };
+            setIndicator();
+            window.addEventListener('photos-settings-ready', setIndicator);
+            window.addEventListener('photos-marker-size', setIndicator);
             viewport.addEventListener('pointermove', event => {
                 const rect = viewport.getBoundingClientRect();
                 indicator.style.left = `${event.clientX - rect.left}px`;
@@ -904,14 +1047,18 @@
             viewport.addEventListener('pointerleave', () => { indicator.style.display = 'none'; });
         }
 
-        const bright = el('pe-brightness');
-        const contrast = el('pe-contrast');
-        const saturate = el('pe-saturate');
-        if (bright) bright.addEventListener('input', (e) => { state.brightness = parseFloat(e.target.value); renderCanvas(); });
-        if (contrast) contrast.addEventListener('input', (e) => { state.contrast = parseFloat(e.target.value); renderCanvas(); });
-        if (saturate) saturate.addEventListener('input', (e) => { state.saturate = parseFloat(e.target.value); renderCanvas(); });
-        for (const key of ['exposure', 'blur', 'sharpen', 'highlights', 'shadows', 'warmth']) {
-            el(`pe-${key}`).addEventListener('input', event => { state[key] = Number(event.target.value); renderCanvas(); });
+        // One undo step per slider gesture: record on its first input, close the gesture on change.
+        let slidingInput = null;
+        const adjustment = (input, key) => {
+            input.addEventListener('input', event => {
+                if (slidingInput !== input) { pushHistory(); slidingInput = input; }
+                state[key] = Number(event.target.value);
+                renderCanvas();
+            });
+            input.addEventListener('change', () => { slidingInput = null; });
+        };
+        for (const key of ['brightness', 'contrast', 'saturate', 'exposure', 'blur', 'sharpen', 'highlights', 'shadows', 'warmth']) {
+            adjustment(el(`pe-${key}`), key);
         }
         el('sample-size').addEventListener('input', event => { sampleSize = Number(event.target.value); });
         const fontSelect = el('font-select');
@@ -946,18 +1093,21 @@
         if (grayBtn) grayBtn.addEventListener('click', () => toggleFilter(grayBtn, 'grayscale'));
         if (sepiaBtn) sepiaBtn.addEventListener('click', () => toggleFilter(sepiaBtn, 'sepia'));
         if (invertBtn) invertBtn.addEventListener('click', () => toggleFilter(invertBtn, 'invert'));
-        if (resetBtn) resetBtn.addEventListener('click', () => { resetLiveState(); renderCanvas(); });
+        if (resetBtn) resetBtn.addEventListener('click', () => { pushHistory(); resetLiveState(); renderCanvas(); });
 
-        // Global Ctrl+Z / Cmd+Z for Photo Editor
+        // Keys while the editor is open. Esc never closes it (michael, Tue 15 Dec 2026): it cancels a crop selection
+        // or goes back to Move.
         window.addEventListener('keydown', (e) => {
             const modal = el('photo-editor-modal');
-            const open = modal && modal.style.display === 'flex';
-            if (!open) return;
+            if (!editorOpen() || document.querySelector('dialog[open]')) return;
+            const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) &&
+                !['range', 'color'].includes(document.activeElement?.type);
             if (e.key === 'Escape') {
+                if (typing) return; // the text tool's box and the font search handle their own Esc
                 e.stopPropagation();
-                modal.style.display = 'none';
-                window.setPhotosBackgroundInert(false);
-                if (returnFocus && returnFocus.isConnected) returnFocus.focus();
+                e.preventDefault();
+                if (dragStart || dragCur) { dragStart = dragCur = null; dragging = false; renderCanvas(); }
+                else if (currentTool !== 'move') setActiveTool('move');
                 return;
             }
             if (e.key === 'Tab') {
@@ -965,11 +1115,17 @@
                     .filter(control => control.getClientRects().length);
                 if (controls.length && e.shiftKey && document.activeElement === controls[0]) { e.preventDefault(); controls.at(-1).focus(); }
                 else if (controls.length && !e.shiftKey && document.activeElement === controls.at(-1)) { e.preventDefault(); controls[0].focus(); }
+                return;
             }
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-                e.preventDefault();
-                e.stopPropagation();
-                undo();
+            const key = e.key.toLowerCase();
+            if ((e.ctrlKey || e.metaKey) && !typing && (key === 'y' || (key === 'z' && e.shiftKey))) {
+                e.preventDefault(); e.stopPropagation(); redo();
+            } else if ((e.ctrlKey || e.metaKey) && !typing && key === 'z') {
+                e.preventDefault(); e.stopPropagation(); undo();
+            } else if ((e.ctrlKey || e.metaKey) && key === 's') {
+                e.preventDefault(); e.stopPropagation(); saveImage();
+            } else if (key === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
+                setStripOpen(el('photo-editor-filmstrip').hidden);
             }
         }, true);
 
@@ -994,6 +1150,10 @@
         if (currentPhotoIndex === -1) currentPhotoIndex = 0;
 
         modal.style.display = 'flex';
+        const strip = !!window.appSettings.editorStripOpen && currentPhotos.length > 1;
+        el('photo-editor-filmstrip').hidden = !strip;
+        modal.classList.toggle('editor-strip-open', strip);
+        el('photo-editor-strip').setAttribute('aria-pressed', String(strip));
         loadPhoto(currentPhotos[currentPhotoIndex]);
         populateFilmstrip();
         setActiveTool('move');

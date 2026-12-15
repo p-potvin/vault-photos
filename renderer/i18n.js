@@ -9,6 +9,7 @@
         'Search people…': 'Rechercher des personnes…', 'No albums yet': 'Aucun album',
         'No subfolders': 'Aucun sous-dossier', 'Choose a photo folder in Settings': 'Choisissez un dossier de photos',
         'Choose photo folders above.': 'Choisissez des dossiers de photos ci-dessus.',
+        'Choose photo folders in Settings.': 'Choisissez des dossiers de photos dans les paramètres.',
         'Choose your photo folders in Settings (Photo Albums folder).': 'Choisissez votre dossier de photos.',
         'New album': 'Nouvel album', 'New album name': 'Nom du nouvel album',
         'Rename album': 'Renommer l’album', 'Choose cover…': 'Choisir une couverture…',
@@ -45,6 +46,20 @@
         'Catalog offline: file date only.': 'Catalogue hors ligne : date du fichier seulement.',
         'Catalog offline: filters need the catalog; showing the folders on disk, by file date.':
             'Catalogue hors ligne : les filtres nécessitent le catalogue; dossiers locaux, par date de fichier.',
+        Settings: 'Paramètres', 'Settings (Ctrl+,)': 'Paramètres (Ctrl+,)', 'Photo folders': 'Dossiers de photos', 'None yet': 'Aucun pour l’instant',
+        Content: 'Contenu', Language: 'Langue', 'Pointer marker': 'Repère du pointeur', Viewer: 'Visionneuse', Editor: 'Éditeur',
+        Keyboard: 'Clavier', 'Photo details': 'Détails de la photo', 'Previous / next photo': 'Photo précédente / suivante',
+        'Zoom in / out / fit': 'Zoom avant / arrière / ajuster', 'Double-click': 'Double-clic', 'Fit / actual size': 'Ajuster / taille réelle',
+        'Undo, redo (editor)': 'Annuler, rétablir (éditeur)', 'Save copy (editor)': 'Enregistrer une copie (éditeur)',
+        'Photo strip (editor)': 'Bande de photos (éditeur)', 'Close editor': 'Fermer l’éditeur', Undo: 'Annuler', Redo: 'Rétablir',
+        'Undo (Ctrl+Z)': 'Annuler (Ctrl+Z)', 'Redo (Ctrl+Y)': 'Rétablir (Ctrl+Y)', 'Save copy (Ctrl+S)': 'Enregistrer une copie (Ctrl+S)',
+        'Photo strip': 'Bande de photos', 'Photo strip (F)': 'Bande de photos (F)', Unsaved: 'Non enregistré', 'Tool options': 'Options de l’outil',
+        More: 'Plus', 'Close (Esc)': 'Fermer (Échap)', 'Info (I)': 'Infos (I)', 'Zoom In (+)': 'Agrandir (+)', 'Zoom Out (-)': 'Réduire (-)',
+        'Fit (0)': 'Ajuster (0)', 'Slideshow (Space)': 'Diaporama (Espace)',
+        'Keep editing': 'Continuer la modification', 'Discard changes': 'Abandonner les modifications', App: 'Application',
+        'Nothing to redo': 'Rien à rétablir', 'has unsaved changes.': 'a des modifications non enregistrées.',
+        'Close the editor without saving them?': 'Fermer l’éditeur sans les enregistrer?',
+        'Open another photo without saving them?': 'Ouvrir une autre photo sans les enregistrer?', 'Close Vault Photos without saving them?': 'Fermer Vault Photos sans les enregistrer?', 'Redone (Ctrl+Y)': 'Rétabli (Ctrl+Y)',
         'Photo editor': 'Éditeur de photos', 'Save copy': 'Enregistrer une copie', Close: 'Fermer',
         Move: 'Déplacer', Fit: 'Ajuster la vue', Crop: 'Rogner', Rotate: 'Pivoter', Flip: 'Inverser',
         Brush: 'Pinceau', Arrow: 'Flèche', Text: 'Texte', Adjust: 'Réglages',
@@ -170,7 +185,10 @@
     window.setLanguage = value => {
         locale = value === 'qc' ? 'qc' : 'en';
         document.documentElement.lang = locale === 'qc' ? 'fr-CA' : 'en';
-        document.getElementById('language').textContent = locale === 'qc' ? 'EN' : 'QC';
+        document.querySelectorAll('[data-lang]').forEach(button => {
+            button.classList.toggle('is-on', button.dataset.lang === locale);
+            button.setAttribute('aria-checked', String(button.dataset.lang === locale));
+        });
         visit(document.body);
     };
     window.photoLocale = () => locale === 'qc' ? 'fr-CA' : 'en-CA';

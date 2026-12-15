@@ -20,5 +20,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     enhanceImageRealESRGAN: file => ipcRenderer.invoke('image:enhance', file, 'upscale'),
     enhanceImageMagick: (file, operation) => ipcRenderer.invoke('image:enhance', file, operation),
     listFonts: () => ipcRenderer.invoke('fonts:list'),
+    onCloseRequested: callback => { ipcRenderer.on('app:close-requested', () => callback()); },
+    closeWindow: () => ipcRenderer.send('app:close'),
     raggaeUrl: process.env.RAGGAE_URL || 'http://127.0.0.1:8750',
 });
