@@ -323,15 +323,10 @@ if (hasSingleInstanceLock) {
         });
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         window.webContents.on('will-navigate', event => event.preventDefault());
-        // The editor holds unsaved edits: its beforeunload handler asks to stay, and this asks the user.
-        window.webContents.on('will-prevent-unload', event => {
-            const choice = dialog.showMessageBoxSync(window, {
-                type: 'warning', buttons: ['Close without saving', 'Keep editing'], defaultId: 1, cancelId: 1,
-                title: 'Vault Photos', message: 'The photo editor has unsaved changes.',
-                detail: 'Closing now loses them. Use Save copy in the editor to keep them.',
-            });
-            if (choice === 0) event.preventDefault();
-        });
+        // The editor holds unsaved edits: its beforeunload handler keeps the window open, and the editor's own
+        // Keep editing / Discard / Save copy question runs; Discard or a saved copy closes through app:close.
+        window.webContents.on('will-prevent-unload', () => window.webContents.send('app:close-requested'));
+        ipcMain.on('app:close', event => { if (event.sender === window.webContents) window.close(); });
         // Keyboard reload and developer tools went with the menu; keep them for development.
         window.webContents.on('before-input-event', (event, input) => {
             if (input.type !== 'keyDown') return;

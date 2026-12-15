@@ -259,6 +259,10 @@ test('library and people navigation run in the standalone Electron shell', { tim
         await page.click('#photo-editor-redo');
         assert.deepEqual(await pixels(), edited);
         assert.equal(await page.locator('#pe-exposure').inputValue(), '1');
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+        await page.waitForSelector('dialog.vp-confirm');
+        assert.match(await page.locator('dialog.vp-confirm').textContent(), /Close Vault Photos without saving/);
+        await page.getByRole('button', { name: 'Keep editing' }).click();
         await page.click('#photo-editor-close');
         await page.waitForSelector('dialog.vp-confirm');
         await page.getByRole('button', { name: 'Keep editing' }).click();

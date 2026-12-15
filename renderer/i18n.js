@@ -59,7 +59,7 @@
         'Keep editing': 'Continuer la modification', 'Discard changes': 'Abandonner les modifications', App: 'Application',
         'Nothing to redo': 'Rien à rétablir', 'has unsaved changes.': 'a des modifications non enregistrées.',
         'Close the editor without saving them?': 'Fermer l’éditeur sans les enregistrer?',
-        'Open another photo without saving them?': 'Ouvrir une autre photo sans les enregistrer?', 'Redone (Ctrl+Y)': 'Rétabli (Ctrl+Y)',
+        'Open another photo without saving them?': 'Ouvrir une autre photo sans les enregistrer?', 'Close Vault Photos without saving them?': 'Fermer Vault Photos sans les enregistrer?', 'Redone (Ctrl+Y)': 'Rétabli (Ctrl+Y)',
         'Photo editor': 'Éditeur de photos', 'Save copy': 'Enregistrer une copie', Close: 'Fermer',
         Move: 'Déplacer', Fit: 'Ajuster la vue', Crop: 'Rogner', Rotate: 'Pivoter', Flip: 'Inverser',
         Brush: 'Pinceau', Arrow: 'Flèche', Text: 'Texte', Adjust: 'Réglages',

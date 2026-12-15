@@ -897,7 +897,8 @@
             const line = document.createElement('span');
             line.textContent = 'has unsaved changes.';
             const ask = document.createElement('span');
-            ask.textContent = action === 'close' ? 'Close the editor without saving them?' : 'Open another photo without saving them?';
+            ask.textContent = action === 'close' ? 'Close the editor without saving them?'
+                : action === 'quit' ? 'Close Vault Photos without saving them?' : 'Open another photo without saving them?';
             p.append(strong, ' ', line, document.createElement('br'), ask);
             const actions = document.createElement('div');
             actions.className = 'vp-confirm__actions';
@@ -962,8 +963,18 @@
         el('photo-editor-redo').addEventListener('click', redo);
         el('photo-editor-strip').addEventListener('click', () => setStripOpen(el('photo-editor-filmstrip').hidden));
         // Closing the window with unsaved edits: main.js asks (will-prevent-unload).
+        let leaving = false;
         window.addEventListener('beforeunload', event => {
-            if (editorOpen() && isDirty()) { event.preventDefault(); event.returnValue = false; }
+            if (!leaving && editorOpen() && isDirty()) { event.preventDefault(); event.returnValue = false; }
+        });
+        // Closing the window with unsaved edits asks the same question as closing the editor, Save copy included.
+        let askingToQuit = false;
+        window.electronAPI?.onCloseRequested?.(async () => {
+            if (askingToQuit || document.querySelector('dialog.vp-confirm')) return;
+            askingToQuit = true;
+            try {
+                if (await confirmLeave('quit')) { leaving = true; window.electronAPI.closeWindow(); }
+            } finally { askingToQuit = false; }
         });
 
         const saveBtn = el('photo-editor-save');
