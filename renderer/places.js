@@ -61,6 +61,14 @@
         return { x, y, w, h };
     }
 
+    /** The number written on a map dot: its photo count, short enough to fit (1,234 -> 1.2K). */
+    function dotCount(count, locale) {
+        const v = Number(count || 0);
+        if (v < 1000) return String(v);
+        try { return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(v); }
+        catch { return `${Math.round(v / 100) / 10}K`; }
+    }
+
     const SVG = 'http://www.w3.org/2000/svg';
     const svgEl = (name, attrs = {}) => {
         const e = document.createElementNS(SVG, name);
@@ -117,9 +125,10 @@
                 dot.append(title,
                     svgEl('circle', { cx: g.x, cy: g.y, r: Math.max(r, HIT_PX / k), class: 'pl-map__hit' }),
                     svgEl('circle', { cx: g.x, cy: g.y, r, class: 'pl-map__mark' }));
-                if (!one && r * k >= 10) {
-                    const t = svgEl('text', { x: g.x, y: g.y, class: 'pl-map__n', 'font-size': 10 / k, 'aria-hidden': 'true' });
-                    t.textContent = String(g.places.length);
+                if (r * k >= 10) {                          // the photos taken there, not the number of places
+                    const txt = dotCount(g.count, locale);
+                    const t = svgEl('text', { x: g.x, y: g.y, class: 'pl-map__n', 'font-size': (txt.length > 3 ? 8 : 10) / k, 'aria-hidden': 'true' });
+                    t.textContent = txt;
                     dot.append(t);
                 }
                 const act = () => pick(g);
@@ -234,7 +243,7 @@
         c.append(list);
     }
 
-    const api = { cluster, radius, fitView, project, render, CELL_PX };
+    const api = { cluster, radius, fitView, project, render, dotCount, CELL_PX };
     root.PhotoPlaces = api;
     if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
