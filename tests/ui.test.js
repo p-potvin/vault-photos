@@ -393,7 +393,7 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
             body = {
                 places: [
                     { place_id: 6077243, place: 'Montréal', region: 'Quebec', country: 'Canada', cc: 'CA', count: sfwOnly ? 1 : 2, lat: 45.5, lon: -73.57, cover: shown, cover_id: items[0].vw_id },
-                    { place_id: 6075357, place: 'Laval', region: 'Quebec', country: 'Canada', cc: 'CA', count: 1, lat: 45.57, lon: -73.69, cover: extra, cover_id: items[2].vw_id },
+                    { place_id: 6075357, place: 'Laval', region: 'Quebec', country: 'Canada', cc: 'CA', count: 3, lat: 45.57, lon: -73.69, cover: extra, cover_id: items[2].vw_id },
                     { place_id: 2988507, place: 'Paris', region: 'Île-de-France', country: 'France', cc: 'FR', count: 1, lat: 48.86, lon: 2.35, cover: shown, cover_id: items[0].vw_id },
                 ],
                 countries: [{ cc: 'CA', country: 'Canada', count: sfwOnly ? 2 : 3 }, { cc: 'FR', country: 'France', count: 1 }],
@@ -466,7 +466,9 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         // zoomed out to the whole world, Montréal and Laval (15 km apart) share a dot
         for (let i = 0; i < 8; i++) await page.click('[data-z="out"]');
         await page.waitForFunction(() => document.querySelectorAll('.pl-map__dot').length === 2);
-        assert.match(await page.locator('.pl-map__dot.is-cluster').getAttribute('aria-label'), /2 places \(Montréal, Laval\)/);
+        assert.match(await page.locator('.pl-map__dot.is-cluster').getAttribute('aria-label'), /2 places \(Laval, Montréal\): 4 photos/);
+        assert.equal(await page.locator('.pl-map__dot.is-cluster .pl-map__n').textContent(), '4',
+            'the dot counts photos (Montréal 1 + Laval 3), not places (2)');
         await page.locator('.pl-place', { hasText: 'Laval' }).click();
         const byPlace = await libraryWith(q => q.place);
         assert.equal(byPlace.place, '6075357');

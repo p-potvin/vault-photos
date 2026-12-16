@@ -236,6 +236,9 @@ test('places: read from raggae-read, clustered on a screen grid, dots sized by t
     assert.equal(close.length, 3);
     assert.equal(radius(10, 10), 18);
     assert.ok(Math.abs(radius(1, 4) - (5 + 13 * 0.5)) < 1e-9, 'square root: a quarter of the count, half the size');
+    const { dotCount } = require('../renderer/places');
+    assert.equal(dotCount(14, 'en'), '14', 'a dot shows its photo count');
+    assert.equal(dotCount(1234, 'en'), '1.2K', 'large counts stay short enough to fit a dot');
     const v = fitView(places, 2);
     assert.ok(v.x < project(0, -73.69)[0] && v.x + v.w > project(0, 2.35)[0], 'the first view shows every place');
 
