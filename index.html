@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: http: https:; media-src 'self' file:; object-src 'none'; base-uri 'none'">
-  <!-- v0.6.0 -->
+  <!-- v0.6.2 -->
   <title>Vault Photos</title>
   <link rel="stylesheet" href="renderer/app.css">
   <script defer src="renderer/i18n.js"></script>
@@ -83,7 +83,7 @@
       <div class="editor-caption">
         <span id="photo-editor-title" class="editor-caption__name"></span>
         <span id="photo-editor-dirty" class="editor-caption__dirty" hidden>Unsaved</span>
-        <span class="editor-zoom"><label for="photo-editor-zoom" class="iv-sr">Zoom</label><input id="photo-editor-zoom" type="range" min="0.001" max="100" step="0.001" value="1"><span id="photo-editor-zoom-val">100%</span></span>
+        <span class="editor-zoom"><label for="photo-editor-zoom" class="iv-sr">Zoom</label><input id="photo-editor-zoom" type="range" min="0.001" max="30" step="0.001" value="1"><span id="photo-editor-zoom-val">100%</span></span>
       </div>
       <div id="photo-editor-filmstrip" hidden></div>
     </section>

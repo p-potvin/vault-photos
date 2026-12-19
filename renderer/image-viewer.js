@@ -74,7 +74,7 @@
         .iv-more.is-open { display: flex; }
         .iv-more h4 { margin: 4px 0 0; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
         .iv-more select, .iv-more .iv-tool-btn, .iv-more .iv-ai-btn {
-            min-height: 32px; width: 100%; border: 1px solid var(--vault-border-strong, rgba(255,255,255,.14)); border-radius: 6px;
+            min-height: 26px; width: 100%; border: 1px solid var(--vault-border-strong, rgba(255,255,255,.14)); border-radius: 6px;
             padding: 0 10px; background: transparent; color: #fff; font: 600 10px var(--font-mono); letter-spacing: .05em;
             text-transform: uppercase; text-align: left; display: flex; align-items: center; gap: 8px; cursor: pointer;
         }
@@ -89,7 +89,7 @@
         @keyframes iv-spin { to { transform: rotate(360deg); } }
 
         .iv-nav-btn {
-            position: absolute; z-index: 15; top: 50%; transform: translateY(-50%); width: 44px; height: 88px; padding: 0;
+            position: absolute; z-index: 15; top: 50%; transform: translateY(-50%); width: 28px; height: 64px; padding: 0;
             display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px;
             background: rgba(0, 0, 0, .35); color: #fff; cursor: pointer;
         }
@@ -487,7 +487,7 @@
 
     function adjustZoom(delta) {
         viewRevision++;
-        scale = Math.max(0.01, Math.min(100, scale + delta));
+        scale = Math.max(0.01, Math.min(window.PhotoFraming.MAX_ZOOM, scale + delta));
         updateTransform();
     }
 
@@ -517,7 +517,7 @@
         const frame = window.PhotoFraming.frameImage(
             { width: img.naturalWidth, height: img.naturalHeight },
             { width: area.width, height: area.height }, boxes);
-        scale = Math.min(100, frame.scale * img.naturalWidth / baseWidth);
+        scale = Math.min(window.PhotoFraming.MAX_ZOOM, frame.scale * img.naturalWidth / baseWidth);
         const actual = scale * baseWidth / img.naturalWidth;
         const centerX = (area.width / 2 - frame.x) / frame.scale;
         const centerY = (area.height / 2 - frame.y) / frame.scale;

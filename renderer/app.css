@@ -39,12 +39,12 @@ input[type="range"] { accent-color: var(--vault-accent); }
 :root {
   --title-bar-h: 32px;
   --wco-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
-  --rail-w: 48px;
+  --rail-w: 40px;
 }
 .app-rail__drag { flex: 1; align-self: stretch; min-height: 24px; -webkit-app-region: drag; }
 
-/* Slim vertical rail, shared by the app, the viewer and the editor. Buttons keep a 44px hit area; the visible chip is
-   drawn by ::before so the rail stays slim. */
+/* Slim vertical rail, shared by the app, the viewer and the editor. Compact controls (michael, Sat 19 Dec 2026: the
+   44px targets were too big): 32x30 buttons with a 28px chip drawn by ::before, 16px icons. */
 .app-rail, .editor-rail {
   flex: 0 0 var(--rail-w); width: var(--rail-w); display: flex; flex-direction: column; align-items: center; gap: 0;
   padding: 4px 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
@@ -53,23 +53,25 @@ input[type="range"] { accent-color: var(--vault-accent); }
 }
 .app-rail > *, .editor-rail > * { -webkit-app-region: no-drag; }
 .app-rail > .app-rail__drag, .editor-rail > .app-rail__drag { -webkit-app-region: drag; }
-.app-rail__brand { flex: none; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--vault-gold); font: 800 16px var(--font-sans); -webkit-app-region: drag; }
+.app-rail__brand { flex: none; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--vault-gold); font: 800 16px var(--font-sans); -webkit-app-region: drag; }
 .rail-btn, .editor-rail .photo-tool {
-  position: relative; isolation: isolate; flex: none; width: 44px; height: 40px; padding: 0; border: 0; background: transparent;
+  position: relative; isolation: isolate; flex: none; width: 32px; height: 30px; padding: 0; border: 0; background: transparent;
   display: flex; align-items: center; justify-content: center; color: var(--vault-text);
 }
 .rail-btn::before, .editor-rail .photo-tool::before {
-  content: ''; position: absolute; z-index: -1; inset: 3px 5px; border-radius: 6px; transition: background-color .12s;
+  content: ''; position: absolute; z-index: -1; inset: 1px 2px; border-radius: 5px; transition: background-color .12s;
 }
 .rail-btn:hover::before, .editor-rail .photo-tool:hover::before { background: var(--vault-console-raised); }
+.rail-btn svg, .editor-rail .photo-tool svg { width: 16px; height: 16px; }
 .rail-btn:disabled { color: rgba(255,255,255,.28); cursor: default; }
 .rail-btn:disabled::before { background: transparent; }
 .rail-btn[aria-pressed="true"], .rail-btn[aria-expanded="true"].rail-btn--toggle { color: var(--vault-accent); }
 .rail-btn--primary { color: var(--vault-accent-text); }
 .rail-btn--primary::before, .rail-btn--primary:hover::before { background: var(--vault-accent); }
 .rail-btn--chip { font: 700 9px var(--font-mono); letter-spacing: .06em; color: var(--vault-slate); }
-.rail-btn--chip::before { border: 1px solid var(--vault-border-strong); inset: 9px 4px; }
-.rail-divider { flex: none; width: 24px; height: 1px; margin: 4px 0; background: var(--vault-border-strong); }
+.rail-btn--chip { width: 34px; }
+.rail-btn--chip::before { border: 1px solid var(--vault-border-strong); inset: 7px 1px; }
+.rail-divider { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--vault-border-strong); }
 
 .app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #albums-container { flex: 1; min-height: 0; }
@@ -85,7 +87,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 /* Library: far less padding, and the toolbar doubles as the window's drag area, clear of the window buttons. */
 #albums-container .pl-side { flex-basis: 200px; padding: 6px 6px; }
 #albums-container .pl-side__head { margin: 10px 4px 4px; }
-#albums-container .pl-side__item { padding: 4px 6px; min-height: 34px; }
+#albums-container .pl-side__item { padding: 3px 6px; min-height: 28px; font-size: 13px; }
 #albums-container .pl-toolbar { gap: 6px; padding: 4px 8px; padding-right: max(8px, calc(var(--wco-right) + 6px)); min-height: var(--title-bar-h); -webkit-app-region: drag; }
 #albums-container .pl-toolbar :is(button, input, select, label, .pl-seg, a) { -webkit-app-region: no-drag; }
 #albums-container .pl-title h2 { font-size: 15px; margin: 0; }
@@ -97,17 +99,17 @@ input[type="range"] { accent-color: var(--vault-accent); }
 
 /* Library sidebar: dark, violet selection. */
 .pl-side { background: transparent; color: var(--vault-text); }
-.pl-side__item { width: 100%; border: 0; background: transparent; color: var(--vault-text); text-align: left; min-height: 40px; }
+.pl-side__item { width: 100%; border: 0; background: transparent; color: var(--vault-text); text-align: left; min-height: 28px; }
 .pl-person { border: 0; background: transparent; }
 #albums-container .pl-btn, #albums-container .pl-input, #albums-container .pl-link,
-#albums-container input[type="range"] { min-height: 44px; }
-#albums-container .pl-side__add { min-width: 32px; min-height: 32px; }
+#albums-container input[type="range"] { min-height: 26px; }
+#albums-container .pl-btn, #albums-container .pl-input { padding-top: 3px; padding-bottom: 3px; }
+#albums-container .pl-side__add { min-width: 24px; min-height: 24px; }
 #albums-container #pl-search { width: clamp(220px, 20vw, 320px); }
 #albums-container .pl-tile:focus-visible { outline: 3px solid var(--vault-console-violet); outline-offset: 2px; }
-/* Segment controls: Explorer's small mono chips; ::after keeps a 44px tall hit area. */
+/* Segment controls: Explorer's small mono chips. */
 #albums-container .pl-seg { overflow: visible; }
-#albums-container .pl-seg button { position: relative; min-height: 28px; padding: 0 11px; font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-#albums-container .pl-seg button::after { content: ''; position: absolute; inset: -8px 0; }
+#albums-container .pl-seg button { position: relative; min-height: 24px; padding: 0 9px; font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 /* Buttons in the selection bar and info panel, and the gallery picker: Explorer's mono uppercase. */
 #albums-container .pl-selbar .pl-btn, #albums-container .pl-info .pl-btn, #albums-container select.pl-input {
   font: 600 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
@@ -150,20 +152,20 @@ input[type="range"] { accent-color: var(--vault-accent); }
 }
 .editor-options [hidden] { display: none !important; }
 .editor-options input[type="search"], .editor-options select {
-  min-height: 28px; margin: 3px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; padding: 0 6px; width: 130px;
+  min-height: 24px; margin: 2px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; padding: 0 6px; width: 130px;
   background: var(--vault-console-raised); color: var(--vault-text); font: 12px var(--font-sans); text-transform: none; letter-spacing: 0;
 }
-.editor-panel input[type="range"] { min-height: 30px; width: 110px; }
-.editor-panel input[type="color"] { width: 36px; height: 30px; border: 0; padding: 2px; background: transparent; cursor: pointer; }
+.editor-panel input[type="range"] { min-height: 22px; width: 110px; }
+.editor-panel input[type="color"] { width: 30px; height: 24px; border: 0; padding: 2px; background: transparent; cursor: pointer; }
 .editor-panel #photo-editor-tool-options button {
-  min-height: 28px; padding: 0 10px; border: 1px solid var(--vault-border-strong); border-radius: 4px;
+  min-height: 24px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px;
   background: transparent; color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
 }
 #photo-editor-adjustments { flex-direction: column; align-items: stretch; gap: 0; }
 #photo-editor-adjustments[style*="flex"] { display: flex; }
 .pe-filter-row { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
 #photo-editor-adjustments .pe-filter-btn, #photo-editor-adjustments .pe-reset-btn {
-  min-height: 28px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent;
+  min-height: 24px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent;
   color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
 }
 #photo-editor-adjustments .pe-filter-btn.is-on { background: var(--vault-accent); border-color: transparent; color: var(--vault-accent-text); }
@@ -180,7 +182,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .editor-caption__dirty::before { content: '● '; }
 .editor-caption__dirty[hidden] { display: none; }
 .editor-zoom { display: flex; align-items: center; gap: 6px; }
-.editor-zoom input[type="range"] { width: 90px; min-height: 28px; }
+.editor-zoom input[type="range"] { width: 90px; min-height: 20px; }
 .editor-zoom span { min-width: 4em; text-align: right; color: var(--vault-text); }
 
 /* Photo strip: opt-in, floats along the bottom edge. */
@@ -191,7 +193,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .editor-main .editor-filmstrip-item img { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; }
 .editor-main .editor-filmstrip-item.is-active { border-color: var(--vault-accent); opacity: 1; }
 .editor-filmstrip-nav {
-  flex: none; width: 32px; height: 60px; display: flex; align-items: center; justify-content: center; padding: 0;
+  flex: none; width: 24px; height: 48px; display: flex; align-items: center; justify-content: center; padding: 0;
   border: 1px solid var(--vault-border-strong); border-radius: 4px; background: rgba(255,255,255,.08); color: #fff;
 }
 .editor-filmstrip-nav:hover { background: rgba(255,255,255,.16); }
@@ -206,7 +208,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .vp-settings__roots { list-style: none; margin: 0 0 6px; padding: 0; font: 12px var(--font-mono); color: var(--vault-text); word-break: break-all; }
 .vp-settings__roots li { padding: 2px 0; }
 .vp-settings .vp-settings__row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
-.vp-settings .vp-settings__row input[type="range"] { width: 150px; min-height: 32px; }
+.vp-settings .vp-settings__row input[type="range"] { width: 150px; min-height: 24px; }
 .vp-settings__keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
 .vp-settings__keys dt { font: 600 11px var(--font-mono); color: var(--vault-gold); }
 .vp-settings__keys dd { margin: 0; color: var(--vault-slate); }
@@ -216,7 +218,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .vp-confirm { max-width: min(440px, 92vw); }
 .vp-confirm p { margin: 0 0 12px; font-size: 13px; line-height: 1.45; }
 .vp-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.vp-confirm__actions button { min-height: 34px; padding: 0 12px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent; color: var(--vault-text); font: 600 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.vp-confirm__actions button { min-height: 28px; padding: 0 10px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent; color: var(--vault-text); font: 600 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
 .vp-confirm__actions .is-primary { background: var(--vault-accent); border-color: transparent; color: var(--vault-accent-text); }
 .vp-confirm__actions .is-danger { border-color: var(--vault-danger); color: var(--vault-danger); }
 

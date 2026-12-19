@@ -607,9 +607,10 @@
                 const area = c.parentElement.getBoundingClientRect();
                 const frame = window.PhotoFraming.frameImage(
                     { width: c.width, height: c.height }, { width: area.width, height: area.height }, boxes);
-                zoom = frame.scale;
-                panOffset = { x: frame.x + c.width * zoom / 2 - area.width / 2,
-                    y: frame.y + c.height * zoom / 2 - area.height / 2 };
+                // Keep the framed point centred when the closest zoom (3000%) caps the frame's scale.
+                const centre = { x: (area.width / 2 - frame.x) / frame.scale, y: (area.height / 2 - frame.y) / frame.scale };
+                zoom = Math.min(window.PhotoFraming.MAX_ZOOM, frame.scale);
+                panOffset = { x: (c.width / 2 - centre.x) * zoom, y: (c.height / 2 - centre.y) * zoom };
                 el('photo-editor-zoom').value = zoom;
                 el('photo-editor-zoom-val').textContent = Math.round(zoom * 100) + '%';
                 applyCanvasTransform();

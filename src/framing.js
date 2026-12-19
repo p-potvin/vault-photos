@@ -30,11 +30,14 @@ function frameImage(image, viewport, boxes = []) {
         y: viewport.height / 2 - (y1 + y2) / 2 * scale };
 }
 
+// Closest zoom: 3000% (michael, Sat 19 Dec 2026; was 10000%).
+const MAX_ZOOM = 30;
+
 function zoomAt(transform, point, nextScale) {
     if (!Number.isFinite(nextScale) || nextScale <= 0 || !Number.isFinite(transform.scale) || transform.scale <= 0) {
         throw new Error('Zoom scale must be positive');
     }
-    const scale = Math.min(100, Math.max(0.001, nextScale));
+    const scale = Math.min(MAX_ZOOM, Math.max(0.001, nextScale));
     const ratio = scale / transform.scale;
     return { scale, x: point.x - (point.x - transform.x) * ratio,
         y: point.y - (point.y - transform.y) * ratio };
@@ -49,5 +52,5 @@ function mapBox(box, from, to) {
         box[2] * to.width / from.width, box[3] * to.height / from.height];
 }
 
-if (typeof module !== 'undefined') module.exports = { boxesForPerson, frameImage, zoomAt, mapBox };
-else window.PhotoFraming = { boxesForPerson, frameImage, zoomAt, mapBox };
+if (typeof module !== 'undefined') module.exports = { boxesForPerson, frameImage, zoomAt, mapBox, MAX_ZOOM };
+else window.PhotoFraming = { boxesForPerson, frameImage, zoomAt, mapBox, MAX_ZOOM };
