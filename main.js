@@ -329,10 +329,15 @@ if (hasSingleInstanceLock) {
         // Keep editing / Discard / Save copy question runs; Discard or a saved copy closes through app:close.
         window.webContents.on('will-prevent-unload', () => window.webContents.send('app:close-requested'));
         ipcMain.on('app:close', event => { if (event.sender === window.webContents) window.close(); });
+        const setOverlay = surface => {
+            try { window.setTitleBarOverlay?.({ color: OVERLAY_COLORS[surface], symbolColor: '#1D1B22', height: TITLE_BAR_HEIGHT }); } catch { /* no overlay on this platform */ }
+        };
         ipcMain.on('window:overlay', (event, surface) => {
-            if (event.sender !== window.webContents || !OVERLAY_COLORS[surface] || !window.setTitleBarOverlay) return;
-            try { window.setTitleBarOverlay({ color: OVERLAY_COLORS[surface], symbolColor: '#1D1B22', height: TITLE_BAR_HEIGHT }); } catch { /* no overlay on this platform */ }
+            if (event.sender !== window.webContents || typeof surface !== 'string' || !Object.hasOwn(OVERLAY_COLORS, surface)) return;
+            setOverlay(surface);
         });
+        // A reload drops whatever view set the strip's colour, so start again from the panels.
+        window.webContents.on('did-finish-load', () => setOverlay('panel'));
         // Keyboard reload and developer tools went with the menu; keep them for development.
         window.webContents.on('before-input-event', (event, input) => {
             if (input.type !== 'keyDown') return;
