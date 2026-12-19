@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 19 Dec 2026 (Claude Opus 5.5, cloud: compact controls and 3000% zoom cap, 0.6.2)
+Last updated: Sat, 19 Dec 2026 (Claude Opus 5.5, cloud: editor redesign plan after michael's interview)
 
 ## Mandate
 
@@ -54,6 +54,9 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Next actions
 
+0. **Editor redesign: `docs/PLAN-20261219-EDITOR.md`** (interview with michael, Sat 19 Dec): light neutral theme,
+   tools left with their options docked beside them, layers + history on the right, AI as local services through
+   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7, light theme + layout) next.
 Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **4** -> 5 -> 7 -> 9 -> 8 -> 10
 (9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 
