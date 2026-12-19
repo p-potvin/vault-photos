@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Tue, 15 Dec 2026 (Claude Opus 5.5, cloud: more room for the photo, 0.6.0)
+Last updated: Sat, 19 Dec 2026 (Claude Opus 5.5, cloud: compact controls and 3000% zoom cap, 0.6.2)
 
 ## Mandate
 
@@ -13,6 +13,9 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.6.2** (#12, Sat 19 Dec, michael): compact controls (rail 40 px, 32x30 rail buttons with 16 px icons, 24-26 px
+  buttons, chips and inputs, no enlarged hit areas) and the closest zoom capped at 3000 % (`MAX_ZOOM` in `src/framing.js`,
+  used by the viewer, the editor slider and face framing).
 - **0.6.0** (#10, Tue 15 Dec, michael's feedback of the same day): more room for the photo. No Windows title or menu
   bar (`titleBarStyle: 'hidden'` with the native window buttons kept over the top-right corner); a 48 px rail on the
   left (menu, SFW / NSFW chip, Settings). **Settings** (gear or Ctrl+,) holds what the old header did: photo folders,
@@ -68,6 +71,11 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **
 
 ## Decisions on record
 
+- Sat, 19 Dec 2026, michael: the 44 px touch targets were too big; controls are compact now (mouse-first desktop
+  app). Supersedes the Sat 12 Dec "kept the 44px hit areas" line. Closest zoom 3000 % (was 10000 %). Direction: a
+  compact, professional, lighter-coloured editor in the spirit of Photoshop Express with AI tools (background
+  removal, SAM3 selections, face detailing, YOLO-targeted touch-ups); the layout and colours are being settled in an
+  interview with him (task thread of the 0.6 redesign).
 - Tue, 15 Dec 2026, Claude (michael's feedback): native window buttons kept (snap layouts) instead of drawing our
   own; the SFW / NSFW chip stays on the rail as a visible safety cue; the viewer has no window-drag area because drag
   areas swallow the mouse and the whole stage is for panning; small photos fit without upscaling; the editor's tool

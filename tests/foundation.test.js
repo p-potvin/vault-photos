@@ -107,7 +107,7 @@ test('wheel zoom keeps the pointer anchored and clamps at 10000 percent', () => 
     const previous = { scale: 2, x: 10, y: 20 };
     const point = { x: 30, y: 60 };
     const zoomed = zoomAt(previous, point, 1000);
-    assert.equal(zoomed.scale, 100);
+    assert.equal(zoomed.scale, 30);
     assert.equal((point.x - zoomed.x) / zoomed.scale, (point.x - previous.x) / previous.scale);
     assert.equal((point.y - zoomed.y) / zoomed.scale, (point.y - previous.y) / previous.scale);
 });

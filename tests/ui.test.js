@@ -243,10 +243,10 @@ test('library and people navigation run in the standalone Electron shell', { tim
             await page.locator(`#pe-${effect}`).evaluate(element => { element.value = 0; element.dispatchEvent(new Event('input')); });
         }
         await page.locator('#pe-exposure').evaluate(element => { element.value = 1; element.dispatchEvent(new Event('input')); });
-        await page.locator('#photo-editor-zoom').evaluate(element => { element.value = 50; element.dispatchEvent(new Event('input')); });
-        assert.equal(await page.locator('#photo-editor-zoom-val').textContent(), '5000%');
+        await page.locator('#photo-editor-zoom').evaluate(element => { element.value = 20; element.dispatchEvent(new Event('input')); });
+        assert.equal(await page.locator('#photo-editor-zoom-val').textContent(), '2000%');
         await page.locator('#photo-editor-zoom').evaluate(element => { element.value = 100; element.dispatchEvent(new Event('input')); });
-        assert.equal(await page.locator('#photo-editor-zoom-val').textContent(), '10000%');
+        assert.equal(await page.locator('#photo-editor-zoom-val').textContent(), '3000%', 'zoom stops at 3000%');
         // 0.6.0: undo / redo, Esc keeps the editor open, and leaving with unsaved edits asks first
         assert.equal(await page.locator('#photo-editor-undo').isDisabled(), false);
         assert.equal(await page.locator('#photo-editor-dirty').isVisible(), true);

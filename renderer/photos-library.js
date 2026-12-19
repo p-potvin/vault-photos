@@ -1320,11 +1320,11 @@
         .pl-filters__date { display: inline-flex; align-items: center; gap: 5px; }
         .pl-filters__count { margin-left: auto; }
         .pl-filters select.pl-input { max-width: 240px; }
-        .pl-filters .pl-input { color-scheme: dark; min-height: 32px; box-sizing: border-box; }
+        .pl-filters .pl-input { color-scheme: dark; min-height: 26px; box-sizing: border-box; }
         .pl-dialog { background: var(--vault-console-surface, #13101c); color: var(--vault-text); border: 1px solid var(--vault-border); border-radius: 8px; padding: 18px; min-width: 360px; max-width: min(560px, 92vw); }
         .pl-dialog::backdrop { background: rgba(0,0,0,.6); }
         .pl-dialog h3 { margin: 0 0 12px; font-size: 15px; }
-        .pl-dialog .pl-seg button { min-height: 32px; min-width: 64px; }
+        .pl-dialog .pl-seg button { min-height: 26px; min-width: 56px; }
         .pl-dialog__hint { font-size: 12px; color: var(--vault-slate); margin: 10px 0; }
         .pl-dialog__head { font-size: 10px; color: var(--vault-slate); font-family: var(--font-mono); text-transform: uppercase; margin: 14px 0 6px; }
         .pl-dialog__list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
@@ -1350,10 +1350,9 @@
         .pl-menu__item { padding: 7px 12px; border-radius: 4px; cursor: pointer; color: var(--vault-text); }
         .pl-menu__item:hover { background: var(--vault-hover, rgba(255,255,255,.06)); }
         .pl-menu__item.is-danger { color: var(--vault-danger, #ff4d4f); }
-        .pl-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; padding: 4px 8px 4px 10px;
+        .pl-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; box-sizing: border-box; padding: 2px 6px 2px 8px;
             border: 1px solid var(--vault-accent); border-radius: 16px; background: rgba(176,124,255,.12); color: var(--vault-text); font-size: 11.5px; cursor: pointer; }
         .pl-chip b { font-weight: 600; color: var(--vault-accent); }
-        .pl-chip::after { content: ''; position: absolute; inset: -6px 0; }
         .pl-chip:hover, .pl-chip:focus-visible { background: rgba(176,124,255,.24); }
         .pl-places__summary { font-size: 11.5px; color: var(--vault-slate); font-family: var(--font-mono); margin: 4px 0 10px; }
         .pl-map { position: relative; height: clamp(260px, 44vh, 520px); border: 1px solid var(--vault-border); border-radius: 8px; overflow: hidden;
@@ -1370,13 +1369,12 @@
         .pl-map__dot:hover .pl-map__mark, .pl-map__dot:focus-visible .pl-map__mark { fill-opacity: 1; stroke: var(--vault-text); stroke-width: 2.5; }
         .pl-map__n { fill: var(--vt-primary, #0b0813); font-family: var(--font-mono); font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
         .pl-map__tools { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; }
-        .pl-map__btn { position: relative; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; padding: 0;
+        .pl-map__btn { position: relative; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; padding: 0;
             border: 1px solid var(--vault-border); border-radius: 4px; background: var(--vault-console-surface, #13101c); color: var(--vault-text); font-size: 16px; cursor: pointer; }
-        .pl-map__btn::after { content: ''; position: absolute; inset: -6px; }
         .pl-map__btn:hover, .pl-map__btn:focus-visible { border-color: var(--vault-accent); color: var(--vault-accent); }
         .pl-places__country { margin-bottom: 22px; }
         .pl-places__head { margin: 0 0 8px; font-size: inherit; }
-        .pl-places__cc { display: inline-flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 0 4px; background: none; border: none; cursor: pointer;
+        .pl-places__cc { display: inline-flex; align-items: baseline; gap: 10px; min-height: 26px; padding: 0 4px; background: none; border: none; cursor: pointer;
             color: var(--vault-text); font-size: 16px; font-weight: 600; font-family: var(--font-sans); }
         .pl-places__cc:hover span:first-child, .pl-places__cc:focus-visible span:first-child { color: var(--vault-accent); }
         .pl-places__n { font-size: 11px; font-weight: 400; color: var(--vault-slate); font-family: var(--font-mono); }
