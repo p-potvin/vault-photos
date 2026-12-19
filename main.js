@@ -13,6 +13,8 @@ const raggaeOps = require('./src/raggae-ops');
 
 const execFileAsync = promisify(execFile);
 const TITLE_BAR_HEIGHT = 32;
+// The window buttons' strip takes the colour of what sits under it: the panels, or the viewer's grey stage.
+const OVERLAY_COLORS = { panel: '#F7F7F8', canvas: '#D9D9DC' };
 if (process.env.VAULT_PHOTOS_TEST_USER_DATA) app.setPath('userData', process.env.VAULT_PHOTOS_TEST_USER_DATA);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
@@ -315,9 +317,9 @@ if (hasSingleInstanceLock) {
         const window = new BrowserWindow({
             width: 1440, height: 900, minWidth: 620, minHeight: 450,
             title: 'Vault Photos',
-            backgroundColor: '#0b0813',
+            backgroundColor: '#EDEDEF',
             titleBarStyle: 'hidden',
-            titleBarOverlay: { color: '#0b0813', symbolColor: '#ffffff', height: TITLE_BAR_HEIGHT },
+            titleBarOverlay: { color: OVERLAY_COLORS.panel, symbolColor: '#1D1B22', height: TITLE_BAR_HEIGHT },
             icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
             webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
         });
@@ -327,6 +329,10 @@ if (hasSingleInstanceLock) {
         // Keep editing / Discard / Save copy question runs; Discard or a saved copy closes through app:close.
         window.webContents.on('will-prevent-unload', () => window.webContents.send('app:close-requested'));
         ipcMain.on('app:close', event => { if (event.sender === window.webContents) window.close(); });
+        ipcMain.on('window:overlay', (event, surface) => {
+            if (event.sender !== window.webContents || !OVERLAY_COLORS[surface] || !window.setTitleBarOverlay) return;
+            try { window.setTitleBarOverlay({ color: OVERLAY_COLORS[surface], symbolColor: '#1D1B22', height: TITLE_BAR_HEIGHT }); } catch { /* no overlay on this platform */ }
+        });
         // Keyboard reload and developer tools went with the menu; keep them for development.
         window.webContents.on('before-input-event', (event, input) => {
             if (input.type !== 'keyDown') return;

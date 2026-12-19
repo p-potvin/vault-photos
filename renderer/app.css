@@ -1,37 +1,68 @@
 @import url("../vaultwares-themes/vaultwares-revisited/revisited.css");
-/* Console shell, matched to vault-explorer's Photos tab (Sat, 12 Dec 2026). */
+/* Light, neutral theme (0.7.0, michael's pick in the Sat 19 Dec 2026 interview; docs/PLAN-20261219-EDITOR.md).
+   Neutral greys rather than the theme's warm cream, so a photo's colours read true; violet is the one accent,
+   darkened for contrast on white. The console tokens from vaultwares-themes are re-pointed here so every view
+   (library, viewer, editor, dialogs) follows without its own copy. */
 :root {
-  --vault-accent: var(--vault-console-violet);
-  --vault-accent-text: var(--vault-console-bg);
-  --vault-gold: var(--vault-console-gold);
-  --vault-danger: var(--vault-signal-alert);
-  --vault-text: #fff;
-  --vault-slate: var(--vault-console-text);
-  --vault-border: var(--vault-console-border-subtle);
-  --vault-border-strong: rgba(255,255,255,.14);
-  --vault-hover: var(--vault-console-raised);
-  --vault-selected: var(--vault-console-active);
-  --vt-primary: var(--vault-console-bg);
-  --vt-surface: var(--vault-console-surface);
-  --vt-accent: var(--vault-console-violet);
-  --vt-text: #fff;
-  --vt-text-muted: var(--vault-console-text);
+  color-scheme: light;
+  --ui-bg: #EDEDEF;
+  --ui-panel: #F7F7F8;
+  --ui-raised: #FFFFFF;
+  --ui-hover: rgba(29, 27, 34, .06);
+  --ui-pressed: rgba(29, 27, 34, .1);
+  --ui-selected: rgba(124, 77, 219, .12);
+  --ui-border: #E2E2E6;
+  --ui-border-strong: #CBCAD2;
+  --ui-text: #1D1B22;
+  --ui-muted: #67646F;
+  --ui-faint: #A3A0AB;
+  --ui-accent: #7C4DDB;
+  --ui-accent-text: #FFFFFF;
+  --ui-accent-ink: #5A2EBD;  /* accent as text on the selected tint: keeps 4.5:1 */
+  --ui-canvas: #D9D9DC;
+  --ui-overlay: rgba(255, 255, 255, .94);
+  --ui-shadow: rgba(20, 18, 30, .16);
+  --vault-console-bg: var(--ui-bg);
+  --vault-console-surface: var(--ui-panel);
+  --vault-console-raised: #E8E7EC;
+  --vault-console-elevated: #DCDAE2;
+  --vault-console-active: var(--ui-selected);
+  --vault-console-text: var(--ui-muted);
+  --vault-console-text-secondary: var(--ui-muted);
+  --vault-console-border-subtle: var(--ui-border);
+  --vault-console-violet: var(--ui-accent);
+  --vault-console-gold: #8A5F00;
+  --vault-accent: var(--ui-accent);
+  --vault-accent-text: var(--ui-accent-text);
+  --vault-gold: #8A5F00;
+  --vault-danger: #D33A4C;
+  --vault-text: var(--ui-text);
+  --vault-slate: var(--ui-muted);
+  --vault-border: var(--ui-border);
+  --vault-border-strong: var(--ui-border-strong);
+  --vault-hover: var(--ui-hover);
+  --vault-selected: var(--ui-selected);
+  --vault-signal-online: #2E9E44;
+  --vt-primary: #FFFFFF;
+  --vt-surface: var(--ui-panel);
+  --vt-accent: var(--ui-accent);
+  --vt-text: var(--ui-text);
+  --vt-text-muted: var(--ui-muted);
   --font-body: var(--font-sans);
-  --ai-tint: rgba(168, 85, 247, .15);
-  --ai-border: rgba(168, 85, 247, .35);
-  --ai-text: #d8b4fe;
+  --ai-tint: rgba(124, 77, 219, .1);
+  --ai-border: rgba(124, 77, 219, .35);
+  --ai-text: #6A3FC4;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
   display: flex; flex-direction: row; overflow: hidden;
-  background: radial-gradient(circle at 15% 0%, rgba(176, 124, 255, .18), transparent 32rem),
-    linear-gradient(180deg, var(--vault-console-surface), var(--vault-console-bg));
+  background: var(--ui-bg);
   color: var(--vault-text); font: 14px var(--font-body); letter-spacing: .02em;
 }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--vault-console-violet); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
 input[type="range"] { accent-color: var(--vault-accent); }
 
 /* Window chrome (0.6.0, michael Tue 15 Dec 2026): no Windows title bar and no menu bar. The native window buttons
@@ -48,7 +79,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .app-rail, .editor-rail {
   flex: 0 0 var(--rail-w); width: var(--rail-w); display: flex; flex-direction: column; align-items: center; gap: 0;
   padding: 4px 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
-  background: rgba(19, 16, 28, .92); border-right: 1px solid var(--vault-border);
+  background: var(--ui-panel); border-right: 1px solid var(--vault-border);
   -webkit-app-region: drag;
 }
 .app-rail > *, .editor-rail > * { -webkit-app-region: no-drag; }
@@ -63,7 +94,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 }
 .rail-btn:hover::before, .editor-rail .photo-tool:hover::before { background: var(--vault-console-raised); }
 .rail-btn svg, .editor-rail .photo-tool svg { width: 16px; height: 16px; }
-.rail-btn:disabled { color: rgba(255,255,255,.28); cursor: default; }
+.rail-btn:disabled { color: var(--ui-faint); cursor: default; }
 .rail-btn:disabled::before { background: transparent; }
 .rail-btn[aria-pressed="true"], .rail-btn[aria-expanded="true"].rail-btn--toggle { color: var(--vault-accent); }
 .rail-btn--primary { color: var(--vault-accent-text); }
@@ -79,7 +110,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 /* Status line: one slim mono row. */
 .status-bar {
   flex: none; display: flex; align-items: center; min-height: 22px; padding: 0 10px;
-  background: rgba(19, 16, 28, .85); border-top: 1px solid var(--vault-border);
+  background: var(--ui-panel); border-top: 1px solid var(--vault-border);
   color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -88,7 +119,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 #albums-container .pl-side { flex-basis: 200px; padding: 6px 6px; }
 #albums-container .pl-side__head { margin: 10px 4px 4px; }
 #albums-container .pl-side__item { padding: 3px 6px; min-height: 28px; font-size: 13px; }
-#albums-container .pl-toolbar { gap: 6px; padding: 4px 8px; padding-right: max(8px, calc(var(--wco-right) + 6px)); min-height: var(--title-bar-h); -webkit-app-region: drag; }
+#albums-container .pl-toolbar { background: var(--ui-panel); gap: 6px; padding: 4px 8px; padding-right: max(8px, calc(var(--wco-right) + 6px)); min-height: var(--title-bar-h); -webkit-app-region: drag; }
 #albums-container .pl-toolbar :is(button, input, select, label, .pl-seg, a) { -webkit-app-region: no-drag; }
 #albums-container .pl-title h2 { font-size: 15px; margin: 0; }
 #albums-container .pl-filters { padding: 4px 8px; gap: 6px; }
@@ -116,64 +147,88 @@ input[type="range"] { accent-color: var(--vault-accent); }
 }
 
 
-/* Photo editor (0.6.0): tools in a slim left rail, the picture gets the rest. Options float over the picture's right
-   side only while a tool needs them; the photo strip is opt-in (F). */
+/* Photo editor (0.7.0, docs/PLAN-20261219-EDITOR.md): tool column, the active tool's options docked beside it, the
+   photo on neutral grey, layers and history on the right; \\ hides both panels; the photo strip is opt-in (F). */
 .editor-modal { display: none; position: fixed; inset: 0; z-index: 10001; flex-direction: row; overflow: hidden; background: var(--vault-console-bg); -webkit-app-region: no-drag; }
-.editor-rail .photo-tool.is-active { color: var(--vault-accent-text); }
-.editor-rail .photo-tool.is-active::before { background: var(--vault-accent); }
+.editor-rail .photo-tool.is-active { color: var(--ui-accent-ink); }
+.editor-rail .photo-tool.is-active::before { background: var(--ui-selected); }
 .editor-rail .pe-ai-action-btn { color: var(--ai-text); }
 .editor-rail .pe-ai-action-btn::before { background: var(--ai-tint); }
-.editor-rail .pe-ai-action-btn:hover::before { background: rgba(168, 85, 247, .3); }
+.editor-rail .pe-ai-action-btn:hover::before { background: rgba(124, 77, 219, .2); }
 .editor-rail .pe-ai-action-btn.applied::before { box-shadow: inset 0 0 0 1px var(--vault-signal-online); }
 .pe-ai-label { font: 800 12px var(--font-sans); text-transform: uppercase; }
 .ai-applied-badge {
   position: absolute; top: 2px; right: 4px; width: 12px; height: 12px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  background: var(--vault-signal-online); color: var(--vault-console-bg); box-shadow: 0 1px 4px rgba(0,0,0,.6);
+  background: var(--vault-signal-online); color: var(--vault-console-bg); box-shadow: 0 1px 3px var(--ui-shadow);
 }
 .editor-main { position: relative; display: flex; flex: 1; min-width: 0; flex-direction: column; }
-.editor-viewport { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--vault-console-surface); touch-action: none; }
-#photo-editor-canvas { flex: none; touch-action: none; box-shadow: 0 6px 30px rgba(0,0,0,.5); }
+.editor-viewport { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--ui-canvas); touch-action: none; }
+#photo-editor-canvas { flex: none; touch-action: none; }  /* no shadow: the canvas is CSS-scaled, so a shadow grows with zoom */
 .cursor-indicator { display: none; position: absolute; z-index: 20; pointer-events: none; width: var(--indicator-size, 16px); height: var(--indicator-size, 16px); transform: translate(-50%, -50%); border: 1px solid white; border-radius: 50%; box-shadow: 0 0 0 1px black; }
 
-/* Floating options: a narrow column on the right, under the window buttons. */
-.editor-panel {
-  position: absolute; z-index: 30; top: calc(var(--title-bar-h) + 6px); right: 6px; width: 228px; max-height: calc(100% - var(--title-bar-h) - 48px);
-  display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; overflow-y: auto;
-  background: rgba(19, 16, 28, .9); border: 1px solid var(--vault-border-strong); border-radius: 8px; backdrop-filter: blur(10px);
-  box-shadow: 0 8px 28px rgba(0,0,0,.45);
+/* Options dock (0.7.0): the active tool's settings in a 240px panel beside the tool column, full height. */
+.editor-dock {
+  flex: 0 0 240px; width: 240px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; overflow-y: auto;
+  background: var(--ui-panel); border-right: 1px solid var(--ui-border);
 }
-.editor-panel:not(:has(:is(.editor-options > :not([hidden]):not(:empty), #photo-editor-adjustments:not([style*="none"])))) { display: none; }
+.editor-dock__title { margin: 2px 0 4px; color: var(--ui-text); font: 600 13px var(--font-sans); letter-spacing: 0; }
+.editor-dock__hint { margin: 0 0 4px; color: var(--ui-muted); font: 12px/1.45 var(--font-sans); }
+.editor-dock__hint:empty { display: none; }
+
+/* Layers and history (0.7.0): a slim column on the right; its header sits under the window buttons. */
+.editor-side { flex: 0 0 220px; width: 220px; display: flex; flex-direction: column; min-height: 0; background: var(--ui-panel); border-left: 1px solid var(--ui-border); }
+.editor-side__head { flex: none; display: flex; align-items: center; height: var(--title-bar-h); padding: 0 calc(var(--wco-right) + 8px) 0 10px; border-bottom: 1px solid var(--ui-border); -webkit-app-region: drag; }
+.editor-side h2 { margin: 0; color: var(--ui-muted); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.editor-side__title { padding: 10px 10px 4px; border-top: 1px solid var(--ui-border); }
+.editor-layers, .editor-history { list-style: none; margin: 0; padding: 4px; }
+.editor-layers { flex: none; }
+.editor-layer { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 4px; font-size: 12px; color: var(--ui-text); }
+.editor-layer.is-active { background: var(--ui-selected); }
+.editor-layer__thumb { flex: none; width: 32px; height: 32px; border: 1px solid var(--ui-border); border-radius: 3px;
+  background: repeating-conic-gradient(#E4E4E8 0% 25%, #fff 0% 50%) 0 0 / 8px 8px; }
+.editor-layer__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-layer__size { color: var(--ui-muted); font: 10px var(--font-mono); }
+.editor-history { flex: 1; min-height: 0; overflow-y: auto; }
+.editor-history button {
+  width: 100%; min-height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 6px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--ui-text); font: 12px var(--font-sans); text-align: left;
+}
+.editor-history button:hover { background: var(--ui-hover); }
+.editor-history button[aria-current="step"] { background: var(--ui-selected); color: var(--ui-accent-ink); font-weight: 600; }
+.editor-history .is-future button { color: var(--ui-faint); }
+.editor-panels-hidden .editor-dock, .editor-panels-hidden .editor-side { display: none; }
 .editor-options { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .editor-options:not(:has(> :not([hidden]):not(:empty))) { display: none; }
 #photo-editor-tool-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 #photo-editor-tool-options:empty { display: none; }
 .editor-options label, #photo-editor-tool-options, #photo-editor-adjustments label {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; color: var(--ui-text); font: 12px var(--font-sans);
 }
 .editor-options [hidden] { display: none !important; }
 .editor-options input[type="search"], .editor-options select {
   min-height: 24px; margin: 2px 0; border: 1px solid var(--vault-border-strong); border-radius: 4px; padding: 0 6px; width: 130px;
-  background: var(--vault-console-raised); color: var(--vault-text); font: 12px var(--font-sans); text-transform: none; letter-spacing: 0;
+  background: var(--ui-raised); color: var(--vault-text); font: 12px var(--font-sans);
 }
-.editor-panel input[type="range"] { min-height: 22px; width: 110px; }
+.editor-panel input[type="range"] { min-height: 22px; width: 120px; }
 .editor-panel input[type="color"] { width: 30px; height: 24px; border: 0; padding: 2px; background: transparent; cursor: pointer; }
 .editor-panel #photo-editor-tool-options button {
   min-height: 24px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px;
-  background: transparent; color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
+  background: var(--ui-raised); color: var(--vault-text); font: 12px var(--font-sans);
 }
+.editor-panel #photo-editor-tool-options button:hover { background: var(--ui-hover); }
 #photo-editor-adjustments { flex-direction: column; align-items: stretch; gap: 0; }
 #photo-editor-adjustments[style*="flex"] { display: flex; }
 .pe-filter-row { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
 #photo-editor-adjustments .pe-filter-btn, #photo-editor-adjustments .pe-reset-btn {
-  min-height: 24px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: transparent;
-  color: var(--vault-text); font: 600 10px var(--font-mono); letter-spacing: .05em; text-transform: uppercase;
+  min-height: 24px; padding: 0 8px; border: 1px solid var(--vault-border-strong); border-radius: 4px; background: var(--ui-raised);
+  color: var(--vault-text); font: 12px var(--font-sans);
 }
 #photo-editor-adjustments .pe-filter-btn.is-on { background: var(--vault-accent); border-color: transparent; color: var(--vault-accent-text); }
 
 /* Caption: file name, unsaved mark and zoom in one small chip at the bottom left. */
 .editor-caption {
   position: absolute; z-index: 25; left: 6px; bottom: 6px; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 10px;
-  padding: 2px 4px 2px 10px; border-radius: 6px; background: rgba(11, 8, 19, .72); backdrop-filter: blur(8px);
+  padding: 2px 4px 2px 10px; border-radius: 6px; background: var(--ui-overlay); border: 1px solid var(--ui-border); backdrop-filter: blur(8px);
   color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .05em;
 }
 .editor-strip-open .editor-caption { bottom: 84px; }
@@ -186,7 +241,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .editor-zoom span { min-width: 4em; text-align: right; color: var(--vault-text); }
 
 /* Photo strip: opt-in, floats along the bottom edge. */
-#photo-editor-filmstrip { position: absolute; z-index: 24; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; height: 76px; padding: 6px 8px; overflow-x: auto; background: rgba(11, 8, 19, .82); border-top: 1px solid var(--vault-border); backdrop-filter: blur(8px); }
+#photo-editor-filmstrip { position: absolute; z-index: 24; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; height: 76px; padding: 6px 8px; overflow-x: auto; background: var(--ui-overlay); border-top: 1px solid var(--vault-border); backdrop-filter: blur(8px); }
 #photo-editor-filmstrip[hidden] { display: none; }
 .editor-main .editor-filmstrip-item { flex: none; padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; opacity: .7; line-height: 0; }
 .editor-main .editor-filmstrip-item:hover { opacity: 1; }
@@ -194,9 +249,9 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .editor-main .editor-filmstrip-item.is-active { border-color: var(--vault-accent); opacity: 1; }
 .editor-filmstrip-nav {
   flex: none; width: 24px; height: 48px; display: flex; align-items: center; justify-content: center; padding: 0;
-  border: 1px solid var(--vault-border-strong); border-radius: 4px; background: rgba(255,255,255,.08); color: #fff;
+  border: 1px solid var(--vault-border-strong); border-radius: 4px; background: var(--ui-raised); color: var(--ui-text);
 }
-.editor-filmstrip-nav:hover { background: rgba(255,255,255,.16); }
+.editor-filmstrip-nav:hover { background: var(--ui-hover); }
 
 .iv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -210,7 +265,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .vp-settings .vp-settings__row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
 .vp-settings .vp-settings__row input[type="range"] { width: 150px; min-height: 24px; }
 .vp-settings__keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
-.vp-settings__keys dt { font: 600 11px var(--font-mono); color: var(--vault-gold); }
+.vp-settings__keys dt { font: 600 11px var(--font-mono); color: var(--ui-text); }
 .vp-settings__keys dd { margin: 0; color: var(--vault-slate); }
 .vp-settings .pl-dialog__hint { margin: 6px 0 0; font-size: 11.5px; color: var(--vault-slate); }
 
@@ -222,7 +277,7 @@ input[type="range"] { accent-color: var(--vault-accent); }
 .vp-confirm__actions .is-primary { background: var(--vault-accent); border-color: transparent; color: var(--vault-accent-text); }
 .vp-confirm__actions .is-danger { border-color: var(--vault-danger); color: var(--vault-danger); }
 
-dialog { -webkit-app-region: no-drag; background: var(--vault-console-surface); color: var(--vault-text); border: 1px solid var(--vault-border-strong); border-radius: 8px; }
+dialog { -webkit-app-region: no-drag; box-shadow: 0 12px 40px var(--ui-shadow); background: var(--ui-raised); color: var(--vault-text); border: 1px solid var(--vault-border-strong); border-radius: 8px; }
 dialog form { display: flex; gap: 12px; align-items: center; }
 dialog label { display: flex; flex-direction: column; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
