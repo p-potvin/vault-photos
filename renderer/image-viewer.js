@@ -37,7 +37,7 @@
            behind More. Portrait first: nothing spans the width. */
         .image-viewer-modal {
             position: fixed; inset: 0; z-index: 99999; display: none; overflow: hidden;
-            background: var(--vault-console-bg); color: #fff; font-family: var(--font-body, system-ui, sans-serif);
+            background: var(--ui-canvas); color: var(--ui-text); font-family: var(--font-body, system-ui, sans-serif);
             user-select: none; opacity: 0; transition: opacity .2s cubic-bezier(.16, 1, .3, 1); -webkit-app-region: no-drag;
         }
         .image-viewer-modal.active { opacity: 1; display: block; }
@@ -58,61 +58,61 @@
         .iv-rail {
             position: absolute; z-index: 20; left: 6px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 12px);
             display: flex; flex-direction: column; align-items: center; padding: 4px 0; overflow-y: auto; scrollbar-width: none;
-            background: rgba(19, 16, 28, .82); border: 1px solid rgba(255,255,255,.1); border-radius: 10px;
-            backdrop-filter: blur(12px); box-shadow: 0 8px 28px rgba(0,0,0,.45);
+            background: var(--ui-overlay); border: 1px solid var(--ui-border); border-radius: 10px;
+            backdrop-filter: blur(12px); box-shadow: 0 6px 22px var(--ui-shadow);
         }
         .image-viewer-modal:not(.iv-ui) .iv-rail:not(:focus-within):not(:hover) { transform: translate(-12px, -50%); }
         .iv-rail .rail-btn.active, .iv-rail .rail-btn.is-on { color: var(--vault-accent, #B07CFF); }
-        .iv-rail .rail-btn.active::before { background: rgba(176, 124, 255, .18); }
+        .iv-rail .rail-btn.active::before { background: var(--ui-selected); }
 
         .iv-more {
-            position: absolute; z-index: 21; left: 62px; top: 50%; transform: translateY(-50%); width: 236px;
+            position: absolute; z-index: 21; left: 52px; top: 50%; transform: translateY(-50%); width: 236px;
             display: none; flex-direction: column; gap: 6px; padding: 10px;
-            background: rgba(19, 16, 28, .94); border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
-            backdrop-filter: blur(12px); box-shadow: 0 8px 28px rgba(0,0,0,.5);
+            background: var(--ui-raised); border: 1px solid var(--ui-border); border-radius: 10px;
+            backdrop-filter: blur(12px); box-shadow: 0 6px 22px var(--ui-shadow);
         }
         .iv-more.is-open { display: flex; }
         .iv-more h4 { margin: 4px 0 0; color: var(--vault-slate); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
         .iv-more select, .iv-more .iv-tool-btn, .iv-more .iv-ai-btn {
-            min-height: 26px; width: 100%; border: 1px solid var(--vault-border-strong, rgba(255,255,255,.14)); border-radius: 6px;
-            padding: 0 10px; background: transparent; color: #fff; font: 600 10px var(--font-mono); letter-spacing: .05em;
+            min-height: 26px; width: 100%; border: 1px solid var(--vault-border-strong); border-radius: 6px;
+            padding: 0 10px; background: transparent; color: var(--ui-text); font: 600 10px var(--font-mono); letter-spacing: .05em;
             text-transform: uppercase; text-align: left; display: flex; align-items: center; gap: 8px; cursor: pointer;
         }
         .iv-more select { background: var(--vault-console-raised); }
         .iv-more .iv-tool-btn:hover, .iv-more .iv-ai-btn:hover { background: var(--vault-console-raised); }
-        .iv-more .iv-ai-btn { color: #d8b4fe; background: rgba(168, 85, 247, .12); border-color: rgba(168, 85, 247, .35); position: relative; }
+        .iv-more .iv-ai-btn { color: var(--ai-text); background: var(--ai-tint); border-color: var(--ai-border); position: relative; }
         .iv-ai-btn.processing { opacity: .5; pointer-events: none; cursor: wait; }
         .iv-ai-btn.processing::after {
             content: ''; position: absolute; top: 50%; right: 10px; width: 10px; height: 10px; margin-top: -5px;
-            border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: iv-spin .8s linear infinite;
+            border: 2px solid var(--ui-border-strong); border-top-color: var(--ui-accent); border-radius: 50%; animation: iv-spin .8s linear infinite;
         }
         @keyframes iv-spin { to { transform: rotate(360deg); } }
 
         .iv-nav-btn {
             position: absolute; z-index: 15; top: 50%; transform: translateY(-50%); width: 28px; height: 64px; padding: 0;
             display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px;
-            background: rgba(0, 0, 0, .35); color: #fff; cursor: pointer;
+            background: var(--ui-overlay); color: var(--ui-text); cursor: pointer; box-shadow: 0 1px 6px var(--ui-shadow);
         }
         .iv-nav-btn:hover { background: var(--vault-accent); color: var(--vt-primary, #0b0813); }
-        .iv-prev-btn { left: 62px; }
+        .iv-prev-btn { left: 54px; }
         .iv-next-btn { right: 6px; }
         .iv-has-info .iv-next-btn { right: 306px; }
 
         .iv-caption {
-            position: absolute; z-index: 20; left: 62px; bottom: 6px; max-width: calc(100% - 124px);
+            position: absolute; z-index: 20; left: 54px; bottom: 6px; max-width: calc(100% - 116px); border: 1px solid var(--ui-border);
             display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 3px 10px; border-radius: 6px;
-            background: rgba(11, 8, 19, .7); backdrop-filter: blur(8px);
+            background: var(--ui-overlay); backdrop-filter: blur(8px);
         }
         .iv-filename {
             max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             color: var(--vault-accent, #B07CFF); font: 700 11px var(--font-mono, monospace); letter-spacing: .03em;
         }
-        .iv-stats { font: 10px var(--font-mono, monospace); color: rgba(255, 255, 255, .6); }
+        .iv-stats { font: 10px var(--font-mono, monospace); color: var(--ui-muted); }
         #iv-recognition-status:empty { display: none; }
-        #iv-recognition-status { color: #fff; }
+        #iv-recognition-status { color: var(--ui-text); }
 
         .iv-info { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: 300px; padding: calc(var(--title-bar-h, 32px) + 8px) 12px 12px;
-            box-sizing: border-box; overflow-y: auto; background: var(--vault-console-surface, #13101c); border-left: 1px solid rgba(255,255,255,0.12);
+            box-sizing: border-box; overflow-y: auto; background: var(--vault-console-surface, #13101c); border-left: 1px solid var(--ui-border);
             transform: translateX(100%); visibility: hidden; transition: transform 160ms ease, visibility 160ms; }
         .iv-info.is-open { transform: none; visibility: visible; }
         @media (prefers-reduced-motion: reduce) { .iv-info, .iv-chrome, .iv-image-wrapper { transition: none; } }
@@ -403,6 +403,7 @@
             }
             window.photoViewerCloseMore();
             modal.classList.remove('active');
+            window.electronAPI?.setOverlay?.('panel');
             modal.style.display = 'none';
             window.setPhotosBackgroundInert(false);
             window.removeEventListener('keydown', handleKeydown);
@@ -689,6 +690,7 @@
         modal.style.display = 'flex';
         modal.offsetHeight;
         modal.classList.add('active');
+        window.electronAPI?.setOverlay?.('canvas');
 
         returnFocus = document.activeElement;
         window.setPhotosBackgroundInert(true);

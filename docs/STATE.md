@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 19 Dec 2026 (Claude Opus 5.5, cloud: editor redesign plan after michael's interview)
+Last updated: Sat, 19 Dec 2026 (Claude Opus 5.5, cloud: light theme and the editor's panel layout, 0.7.0)
 
 ## Mandate
 
@@ -13,6 +13,13 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.7.0** (#14, Sat 19 Dec, phase 1 of `docs/PLAN-20261219-EDITOR.md`): light neutral theme (`--ui-*` tokens in
+  `renderer/app.css`; the theme's console tokens are re-pointed there, so library, viewer, editor and dialogs follow);
+  the photo sits on `--ui-canvas` grey; the window-button strip switches colour with the viewer (`window:overlay` IPC).
+  Editor: the active tool's name, hint and options in a 240 px dock beside the tool column; a 220 px right column
+  with Layers (one Photo layer with thumbnail and size until phase 2) and a clickable, named History; `\` or the
+  rail's panels button hides both (saved as `editorPanelsHidden`). Tests: history jump, layer size, panels toggle,
+  axe contrast on the light set.
 - **0.6.2** (#12, Sat 19 Dec, michael): compact controls (rail 40 px, 32x30 rail buttons with 16 px icons, 24-26 px
   buttons, chips and inputs, no enlarged hit areas) and the closest zoom capped at 3000 % (`MAX_ZOOM` in `src/framing.js`,
   used by the viewer, the editor slider and face framing).
@@ -56,7 +63,7 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 0. **Editor redesign: `docs/PLAN-20261219-EDITOR.md`** (interview with michael, Sat 19 Dec): light neutral theme,
    tools left with their options docked beside them, layers + history on the right, AI as local services through
-   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7, light theme + layout) next.
+   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7.0, light theme + layout) shipped Sat 19 Dec; phase 2 (0.8, layer document) next.
 Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **4** -> 5 -> 7 -> 9 -> 8 -> 10
 (9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 

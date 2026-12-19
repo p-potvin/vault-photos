@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: http: https:; media-src 'self' file:; object-src 'none'; base-uri 'none'">
-  <!-- v0.6.2 -->
+  <!-- v0.7.0 -->
   <title>Vault Photos</title>
   <link rel="stylesheet" href="renderer/app.css">
   <script defer src="renderer/i18n.js"></script>
@@ -51,11 +51,12 @@
       <button id="pe-btn-ai-denoise" class="photo-tool pe-ai-action-btn" data-tool="ai-denoise" title="Denoise" aria-label="Denoise"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M3 12h18"/></svg></button>
       <button id="pe-btn-ai-edge" class="photo-tool pe-ai-action-btn" data-tool="ai-edge" title="Edge detect" aria-label="Edge detect"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 20 20 4"/></svg></button>
       <span class="app-rail__drag"></span>
+      <button id="photo-editor-panels" class="rail-btn" title="Hide panels (\)" aria-label="Hide panels" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></svg></button>
       <button id="photo-editor-strip" class="rail-btn" title="Photo strip (F)" aria-label="Photo strip" aria-pressed="false" aria-controls="photo-editor-filmstrip"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v12"/><path d="M17 6v12"/></svg></button>
     </nav>
-    <section class="editor-main">
-      <div class="editor-viewport"><canvas id="photo-editor-canvas"></canvas></div>
-      <aside class="editor-panel" id="photo-editor-panel" aria-label="Tool options">
+      <aside class="editor-panel editor-dock" id="photo-editor-panel" aria-labelledby="photo-editor-tool-name">
+        <h2 id="photo-editor-tool-name" class="editor-dock__title">Move</h2>
+        <p id="photo-editor-tool-hint" class="editor-dock__hint"></p>
         <div class="editor-options">
           <div id="photo-editor-tool-options"></div>
           <label data-options="text">Font search <input id="font-search" type="search"></label>
@@ -80,6 +81,8 @@
           </div>
         </div>
       </aside>
+    <section class="editor-main">
+      <div class="editor-viewport"><canvas id="photo-editor-canvas"></canvas></div>
       <div class="editor-caption">
         <span id="photo-editor-title" class="editor-caption__name"></span>
         <span id="photo-editor-dirty" class="editor-caption__dirty" hidden>Unsaved</span>
@@ -87,6 +90,14 @@
       </div>
       <div id="photo-editor-filmstrip" hidden></div>
     </section>
+    <aside class="editor-side" id="photo-editor-side" aria-label="Layers and history">
+      <header class="editor-side__head"><h2>Layers</h2></header>
+      <ol class="editor-layers" id="photo-editor-layers" aria-label="Layers">
+        <li class="editor-layer is-active"><canvas class="editor-layer__thumb" id="photo-editor-layer-thumb" width="40" height="40" aria-hidden="true"></canvas><span class="editor-layer__name">Photo</span><span class="editor-layer__size" id="photo-editor-layer-size"></span></li>
+      </ol>
+      <h2 class="editor-side__title">History</h2>
+      <ol class="editor-history" id="photo-editor-history" aria-label="History"></ol>
+    </aside>
   </div>
 </body>
 </html>

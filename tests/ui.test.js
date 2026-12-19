@@ -259,6 +259,19 @@ test('library and people navigation run in the standalone Electron shell', { tim
         await page.click('#photo-editor-redo');
         assert.deepEqual(await pixels(), edited);
         assert.equal(await page.locator('#pe-exposure').inputValue(), '1');
+        // 0.7.0: the History panel names each step and jumps to any of them; \\ hides the panels
+        const history = page.locator('#photo-editor-history button');
+        assert.equal(await history.first().textContent(), 'Open');
+        assert.equal(await page.locator('#photo-editor-history [aria-current="step"]').textContent(), 'Exposure');
+        await history.first().click();
+        assert.deepEqual(await pixels(), before);
+        await history.last().click();
+        assert.deepEqual(await pixels(), edited);
+        await page.waitForFunction(() => document.getElementById('photo-editor-layer-size').textContent === '3×3');
+        await page.keyboard.press('Backslash');
+        assert.equal(await page.locator('#photo-editor-side').isVisible(), false);
+        await page.keyboard.press('Backslash');
+        assert.equal(await page.locator('#photo-editor-side').isVisible(), true);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
         await page.waitForSelector('dialog.vp-confirm');
         assert.match(await page.locator('dialog.vp-confirm').textContent(), /Close Vault Photos without saving/);

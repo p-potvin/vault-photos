@@ -51,7 +51,7 @@ AI tools. Each phase ships as its own PR and version; michael keeps the veto on 
 
 - Left tool column (40 px), grouped: Move/Hand, Crop/Rotate, **Select** (rectangle, lasso, brush, AI click, AI
   subject, AI by text), **Retouch** (heal, clone, AI enhance), Adjust, Draw, Text, Eyedropper.
-- Options panel (240 px) docked beside the column, shows the active tool's settings; Tab hides both panels.
+- Options panel (240 px) docked beside the column, shows the active tool's settings; the rail's panels button or \\ hides both panels.
 - Right panel (220 px): Layers on top (visibility, opacity, mask thumbnail, blend mode later), History below.
   Collapsible to a 32 px strip.
 - No top bar: the window buttons sit over the right panel's header; Save copy and Undo/Redo live at the top of the

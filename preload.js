@@ -22,5 +22,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     listFonts: () => ipcRenderer.invoke('fonts:list'),
     onCloseRequested: callback => { ipcRenderer.on('app:close-requested', () => callback()); },
     closeWindow: () => ipcRenderer.send('app:close'),
+    setOverlay: surface => ipcRenderer.send('window:overlay', surface),
     raggaeUrl: process.env.RAGGAE_URL || 'http://127.0.0.1:8750',
 });
