@@ -274,6 +274,14 @@ window.toggleFavorite = file => {
     if (index < 0) favorites.push(file); else favorites.splice(index, 1);
     return window.electronAPI.saveSettings(window.appSettings);
 };
+// Hidden photos leave the library and the search (not the disk, albums or folders); Hidden in the sidebar lists them.
+window.isHiddenPhoto = file => (window.appSettings.hiddenPhotos || []).includes(file);
+window.setHiddenPhotos = (files, hide) => {
+    const hidden = new Set(window.appSettings.hiddenPhotos || []);
+    for (const file of files) if (hide) hidden.add(file); else hidden.delete(file);
+    window.appSettings.hiddenPhotos = [...hidden];
+    return window.electronAPI.saveSettings(window.appSettings);
+};
 window.createCustomPhotoAlbum = async (_name, paths = []) => {
     const name = await window.showPromptDialog('New album name');
     if (!name) return;

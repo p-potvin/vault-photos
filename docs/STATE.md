@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 19 Dec 2026 (Claude Opus 5.5, cloud: light theme and the editor's panel layout, 0.7.0)
+Last updated: Thu, 24 Dec 2026 17:50 (Claude Opus 5.6, laptop: search by content and a small taste profile, 0.8.0)
 
 ## Mandate
 
@@ -13,6 +13,13 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.8.0** (Thu 24 Dec, phase 4 of the catalogue plan): an Ask bar in the library ("beach at sunset", Enter), "More like
+  this" on a selected photo and in the viewer's More menu, and the people whose name matches the question (the gallery
+  picked in People). It searches the iCloud album only, through vault-raggae's `/v1/photos/search` and `/similar`
+  (v0.74.0, on 8750; raggae-read has neither), under the Content switch. **Hide** (H) takes photos out of the library and
+  the search; Hidden in the sidebar shows them again. **Taste** (`src/taste.js`): favourites, photos looked at for 2 s
+  (`views.json` in the profile folder) and hidden photos, sent as `vault-photos/default` over loopback only, 5 minutes
+  after a change. Only album photos tagged safe count; no path, name, place, face or body tag is sent.
 - **0.7.0** (#14, Sat 19 Dec, phase 1 of `docs/PLAN-20261219-EDITOR.md`): light neutral theme (`--ui-*` tokens in
   `renderer/app.css`; the theme's console tokens are re-pointed there, so library, viewer, editor and dialogs follow);
   the photo sits on `--ui-canvas` grey; the window-button strip switches colour with the viewer (`window:overlay` IPC).
@@ -69,7 +76,7 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **
 
 1. On the PC: pull `main` and restart the app (`npm start`) for 0.6.0; nothing to build. Not checked on Windows yet:
    the native window buttons over the dark corner, and window drag from the rail.
-2. Phase 4 (content search over the album) is next in the plan's order; phase 6 (viewer) still owes people boxes in
+2. Phase 4 is done (0.8.0); phase 5 (duplicates, for review only) is next in the plan's order. Phase 6 (viewer) still owes people boxes in
    the Info panel (the place name is done in 0.5.0).
 3. A camera filter walks the `taken` index (33-45 ms): an index on `photo_meta(model, taken)` in vault-raggae if it
    matters. Timeline under 20 ms still needs the covering index (26-44 ms).
@@ -81,6 +88,9 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **
 
 ## Decisions on record
 
+- Thu, 24 Dec 2026, Claude: a photo's date goes out as `photo_year`, which nothing blends, not as the shared `decade`:
+  nearly every photo is recent, and that would have pushed films of the 2020s. People are left out (face data), and the
+  tagger's tags too, except three plain words (portrait, group photo, text). The taste is therefore thin.
 - Sat, 19 Dec 2026, michael: the 44 px touch targets were too big; controls are compact now (mouse-first desktop
   app). Supersedes the Sat 12 Dec "kept the 44px hit areas" line. Closest zoom 3000 % (was 10000 %). Direction: a
   compact, professional, lighter-coloured editor in the spirit of Photoshop Express with AI tools (background
@@ -113,4 +123,6 @@ Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **
 
 ## Ideas
 
+- Taste words from the album's vectors (beach, mountains, concert, food) instead of the tagger's: a fixed word list scored
+  in vault-raggae.
 - From vault-explorer's old roadmap: batch edits across the editor's filmstrip (the filmstrip itself exists).
