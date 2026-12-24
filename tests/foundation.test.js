@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { Gateway, gatewayUrl, GatewayError, READ_BACKOFF_MS } = require('../src/gateway');
 const { boxesForPerson, frameImage, zoomAt, mapBox } = require('../src/framing');
+const { Taste, addView, build } = require('../src/taste');
 
 test('SFW is the default: the tag-images sidecar decides, and the NSFW galleries are hidden', async () => {
     const sfw = require('../src/sfw');
@@ -248,4 +249,53 @@ test('places: read from raggae-read, clustered on a screen grid, dots sized by t
     vm.runInNewContext(world110, sandbox);
     assert.ok(sandbox.window.WORLD_110M.countries.some(c => c.iso === 'CA' && c.d.startsWith('M')));
     assert.ok(sandbox.window.WORLD_110M.countries.some(c => c.iso === 'FR'), 'France has a code (ISO_A2 is -99 in the source)');
+});
+
+test('search and "more like this" go to the gateway itself, not raggae-read', async () => {
+    const calls = [];
+    const gateway = new Gateway('http://127.0.0.1:8750', async url => { calls.push(url.href); return Response.json({ items: [] }); },
+        { readOrigin: 'http://127.0.0.1:8754' });
+    await gateway.search({ q: 'beach', sfw: 1 });
+    await gateway.similar({ vw_id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', sfw: 0 });
+    assert.deepEqual(calls, ['http://127.0.0.1:8750/v1/photos/search?q=beach&sfw=1',
+        'http://127.0.0.1:8750/v1/photos/similar?vw_id=01ARZ3NDEKTSV4RRFFQ69G5FAV&sfw=0']);
+    assert.throws(() => gateway.similar({ vw_id: '../x' }));
+});
+
+test('the taste profile holds safe album photos only, and no path, name or body tag', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-taste-'));
+    const album = path.join(dir, 'iCloud Photos');
+    const other = path.join(dir, 'Backups');
+    fs.mkdirSync(album);
+    fs.mkdirSync(other);
+    const photo = (folder, name, image) => {
+        const file = path.join(folder, `${name}.jpg`);
+        if (image) fs.writeFileSync(`${file}.json`, JSON.stringify({ image }));
+        return file;
+    };
+    const safe = photo(album, 'Alice', { NSFW: 'sfw', tags: ['1_person', 'face', 'shoulders'] });
+    const unsafe = photo(album, 'unsafe', { NSFW: 'nude', tags: ['multiple_people'] });
+    const untagged = photo(album, 'untagged');
+    const outside = photo(other, 'outside', { NSFW: 'sfw', tags: ['multiple_people'] });
+    const gone = photo(album, 'hidden', { NSFW: 'sfw', tags: ['large_text'] });
+    const views = {};
+    for (const [file, id] of [[safe, 'A'], [safe, 'A'], [unsafe, 'B'], [untagged, 'C'], [outside, 'D'], [gone, 'E']]) {
+        addView(views, { path: file, vw_id: id, taken: '2024-05-01T10:00:00' });
+    }
+    try {
+        const p = await build({ views, favorites: [safe, unsafe, outside], hidden: [gone] });
+        assert.deepEqual(p.counts, { items: 2, plays: 3, favorites: 1, not_for_me: 1 });
+        assert.deepEqual(Object.keys(p.items), ['A', 'E']);
+        assert.deepEqual(Object.keys(p.affinity.keyword), ['portrait']);
+        assert.deepEqual(Object.keys(p.affinity.photo_year), ['2024']);
+        assert.deepEqual(Object.keys(p.anti_taste.keyword), ['text']);
+        assert.ok(!/Alice|iCloud|shoulders|face/.test(JSON.stringify(p)));
+
+        const sent = [];
+        const make = origin => new Taste({ dir, settings: async () => ({ favorites: [safe] }),
+            gateway: { origin, putTaste: async profile => { sent.push(profile); return { group: 'general' }; } } });
+        assert.equal(await make('http://100.71.101.21:8750').send(), null, 'loopback only');
+        await make('http://127.0.0.1:8750').send();
+        assert.equal(sent.length, 1);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

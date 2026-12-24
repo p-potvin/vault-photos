@@ -6,6 +6,13 @@
         Library: 'Bibliothèque', People: 'Personnes', 'My Albums': 'Mes albums', Folders: 'Dossiers',
         Years: 'Années', Months: 'Mois', Days: 'Jours', 'All Photos': 'Toutes les photos',
         Performers: 'Interprètes', Gallery: 'Galerie', Celebrities: 'Célébrités', 'Show all': 'Tout afficher',
+        'Search photos: beach at sunset…': 'Rechercher : plage au coucher du soleil…', 'Search photos': 'Rechercher des photos',
+        'More like this': 'Photos semblables', Search: 'Recherche', Hide: 'Masquer', Hidden: 'Masquées', '‹ Library': '‹ Bibliothèque',
+        'Search needs the catalog; it is offline.': 'La recherche nécessite le catalogue; il est hors ligne.',
+        'Search is not available right now.': 'La recherche n’est pas disponible pour le moment.',
+        'Only photos of the iCloud album can be compared.': 'Seules les photos de l’album iCloud peuvent être comparées.',
+        'This photo is not in the catalog yet.': 'Cette photo n’est pas encore dans le catalogue.', 'Shown again.': 'De nouveau affichées.',
+        'Hidden. The files are still on disk; find them under Hidden.': 'Masquées. Les fichiers restent sur le disque, sous Masquées.',
         'Search people…': 'Rechercher des personnes…', 'No albums yet': 'Aucun album',
         'No subfolders': 'Aucun sous-dossier', 'Choose a photo folder in Settings': 'Choisissez un dossier de photos',
         'Choose photo folders above.': 'Choisissez des dossiers de photos ci-dessus.',
@@ -163,7 +170,7 @@
         if (!element || element.closest('script, style, .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, #font-select')) return true;
         if (element.id === 'pl-title' && ['person', 'album', 'folder'].includes(window.photosLibraryState?.view)) return true;
         const side = element.closest('.pl-side__item');
-        return !!side && !['library', 'places', 'people'].includes(side.dataset.key);
+        return !!side && !['library', 'places', 'people', 'hidden'].includes(side.dataset.key);
     }
 
     function visit(node) {

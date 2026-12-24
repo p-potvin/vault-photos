@@ -10,6 +10,7 @@ const os = require('node:os');
 const { Gateway, GatewayError } = require('./src/gateway');
 const sfw = require('./src/sfw');
 const raggaeOps = require('./src/raggae-ops');
+const { Taste } = require('./src/taste');
 
 const execFileAsync = promisify(execFile);
 const TITLE_BAR_HEIGHT = 32;
@@ -24,6 +25,7 @@ const gateway = new Gateway(process.env.RAGGAE_URL || 'http://127.0.0.1:8750', g
     readOrigin: readUrl && readUrl !== 'off' ? readUrl : null,
 });
 let settingsQueue = Promise.resolve();
+let taste = null;
 let galleryRootsPromise;
 
 function galleryRoots() {
@@ -61,7 +63,10 @@ async function settingsNow() {
 }
 
 function saveSettings(settings) {
+    const marks = s => JSON.stringify([s?.favorites || [], s?.hiddenPhotos || []]);
+    const before = marks(currentSettings);
     currentSettings = settings && typeof settings === 'object' ? settings : {};
+    if (marks(currentSettings) !== before) taste?.later();
     const operation = settingsQueue.then(async () => {
         const file = path.join(app.getPath('userData'), 'settings.json');
         const temp = `${file}.tmp`;
@@ -86,6 +91,9 @@ async function photoGet(route, params) {
     if (route === '/v1/photos/timeline') return gateway.timeline(scoped);
     if (route === '/v1/photos/facets') return gateway.facets(scoped);
     if (route === '/v1/photos/places') return gateway.places(scoped);
+    // both keep to pictures tagged safe unless told `sfw=0`
+    if (route === '/v1/photos/search') return gateway.search({ ...params, sfw: safeOnly ? 1 : 0 });
+    if (route === '/v1/photos/similar') return gateway.similar({ ...params, sfw: safeOnly ? 1 : 0 });
     if (route === '/v1/identities') {
         if (sfw.galleryHidden(params.gallery, await settingsNow())) throw new GatewayError(HIDDEN_IN_SFW, 403, true);
         return gateway.identities(params.gallery, params);
@@ -124,6 +132,8 @@ async function photoGet(route, params) {
 }
 
 function registerIpc() {
+    taste = new Taste({ dir: app.getPath('userData'), gateway, settings: settingsNow });
+    ipcMain.handle('photo:viewed', (_event, photo) => taste.viewed(photo));
     ipcMain.handle('settings:get', loadSettings);
     ipcMain.handle('settings:save', (_event, settings) => saveSettings(settings));
     ipcMain.handle('gateway:get', async (_event, route, params = {}) => {
@@ -132,6 +142,13 @@ function registerIpc() {
             if (error instanceof GatewayError && !error.status) return null;
             return { error: error.message, status: error.status };
         }
+    });
+    // the Hidden list comes from the settings, not from a scoped read: SFW keeps what its sidecar calls safe
+    ipcMain.handle('photos:allowed', async (_event, files) => {
+        const list = (Array.isArray(files) ? files : []).filter(file => typeof file === 'string');
+        if (!sfw.isSfw(await settingsNow())) return list;
+        const flags = await Promise.all(list.map(file => sfw.nsfwOfFile(file)));
+        return list.filter((_, i) => flags[i] === 0);
     });
     ipcMain.handle('gateway:request', async (_event, gallery, id, request) => {
         if (sfw.galleryHidden(gallery, await settingsNow())) return { error: HIDDEN_IN_SFW };
@@ -346,6 +363,7 @@ if (hasSingleInstanceLock) {
             }
         });
         window.loadFile('index.html');
+        taste.later();
     });
     app.on('window-all-closed', () => app.quit());
 }

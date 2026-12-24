@@ -28,7 +28,8 @@
 
     const S = {
         built: false,
-        view: 'library',            // library | places | people | person | album | folder
+        view: 'library',            // library | places | people | person | album | folder | search | hidden
+        ask: null,                  // the search view: { q } or { like: photo }; people: names that match q
         zoom: 'days',               // years | months | days | all
         yearFilter: null,
         before: null,               // library cursor to start from (a month picked in Months)
@@ -126,6 +127,8 @@
         if (S.view === 'person') return `person:${S.person ? `${S.person.gallery}:${S.person.id}` : ''}`;
         if (S.view === 'people') return `people:${gallery()}:${S.peopleQ}`;
         if (S.view === 'places') return 'places';
+        if (S.view === 'hidden') return 'hidden';
+        if (S.view === 'search') return `search:${S.ask?.q || ''}:${S.ask?.like?.vw_id || ''}`;
         return `library:${S.zoom}:${S.yearFilter || ''}:${S.before || ''}:${JSON.stringify(filterParams())}`;
     }
 
@@ -222,6 +225,7 @@
                 ${['years', 'months', 'days', 'all'].map(z => `<button data-zoom="${z}">${{ years: 'Years', months: 'Months', days: 'Days', all: 'All Photos' }[z]}</button>`).join('')}
               </div>
               <span class="pl-spacer"></span>
+              <input id="pl-ask" class="pl-input" type="search" aria-label="Search photos" placeholder="Search photos: beach at sunset…">
               <input id="pl-search" class="pl-input" type="search" aria-label="Search people" placeholder="Search people…" style="display:none">
               <select id="pl-gallery" class="pl-input" aria-label="Gallery" style="display:none"></select>
               <label class="pl-check" title="Also show crops, thumbnails, training sets and renders"><input type="checkbox" id="pl-all"> Show all</label>
@@ -268,6 +272,11 @@
         all.addEventListener('change', () => { settings().photosShowAll = all.checked; save(); reload(); });
         document.getElementById('pl-info-btn').addEventListener('click', toggleInfo);
         document.getElementById('pl-info-close').addEventListener('click', toggleInfo);
+        const ask = document.getElementById('pl-ask');
+        ask.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && ask.value.trim()) { e.preventDefault(); askFor({ q: ask.value.trim() }); }
+            else if (e.key === 'Escape' && S.view === 'search') { e.preventDefault(); leaveSearch(); }
+        });
         const search = document.getElementById('pl-search');
         let t = null;
         search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.peopleQ = search.value.trim(); loadPeople(true); }, 250); });
@@ -314,6 +323,7 @@
             ${item('library', 'Library', null, icon('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'), S.view === 'library')}
             ${S.offline || S.placesDown ? '' : item('places', 'Places', null, icon('<path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'), S.view === 'places')}
             ${item('people', 'People', S.peopleTotal, icon('<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M21 20c0-2.6-1.6-4.8-4-5.6"/>'), S.view === 'people' || S.view === 'person')}
+            ${(settings().hiddenPhotos || []).length ? item('hidden', 'Hidden', settings().hiddenPhotos.length, icon('<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 22 12a13 13 0 0 1-2.4 3.4M6.6 6.6A13 13 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/>'), S.view === 'hidden') : ''}
             <div class="pl-side__head">My Albums <button class="pl-side__add" id="pl-new-album" title="New album" aria-label="New album"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button></div>
             ${albums.map(a => item('album:' + a.id, a.name, window.vf.itemsOf(a.id).length,
                 coverHtml('album:' + a.id, window.vf.itemsOf(a.id), a.name, false), S.view === 'album' && S.album && S.album.id === a.id)).join('') || '<div class="pl-side__empty">No albums yet</div>'}
@@ -328,6 +338,7 @@
                 if (k === 'library') { S.zoom = S.zoom || 'days'; show('library'); }
                 else if (k === 'places') show('places');
                 else if (k === 'people') show('people');
+                else if (k === 'hidden') show('hidden');
                 else if (k.startsWith('album:')) { S.album = albums.find(a => a.id === k.slice(6)); show('album'); }
                 else if (k.startsWith('folder:')) { S.folder = k.slice(7); show('folder'); }
             });
@@ -413,6 +424,8 @@
         if (S.view === 'places') { loadPlaces(); return; }
         if (S.view === 'people') { loadPeople(true); return; }
         if (S.view === 'album') { loadAlbum(); return; }
+        if (S.view === 'hidden') { loadHidden(); return; }
+        if (S.view === 'search') { loadSearch(); return; }
         if ((S.view === 'library' || S.view === 'folder') && (S.zoom === 'years' || S.zoom === 'months')) { loadPeriods(); return; }
         loadMore();
     }
@@ -425,6 +438,9 @@
         zoom.style.display = libLike ? '' : 'none';
         zoom.querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.zoom === S.zoom));
         document.getElementById('pl-search').style.display = S.view === 'people' ? '' : 'none';
+        const ask = document.getElementById('pl-ask');
+        ask.style.display = ['people', 'places'].includes(S.view) ? 'none' : '';
+        ask.value = S.view === 'search' ? S.ask?.q || '' : '';
         const gal = document.getElementById('pl-gallery');
         gal.style.display = S.view === 'people' ? '' : 'none';
         gal.innerHTML = galleries().map(g => `<option value="${g.id}">${g.label}</option>`).join('');
@@ -434,9 +450,21 @@
         for (const id of ['pl-layout', 'pl-size']) document.getElementById(id).style.display = tiles ? '' : 'none';
         document.getElementById('pl-layout').querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.layout === layout()));
         title.textContent = S.view === 'places' ? 'Places' : S.view === 'people' ? 'People' : S.view === 'person' ? (S.person && S.person.name) || 'Person'
-            : S.view === 'album' ? (S.album && S.album.name) || 'Album' : S.view === 'folder' ? baseName(S.folder) : 'Library';
+            : S.view === 'album' ? (S.album && S.album.name) || 'Album' : S.view === 'search' ? (S.ask?.like ? 'More like this' : 'Search')
+            : S.view === 'hidden' ? 'Hidden' : S.view === 'folder' ? baseName(S.folder) : 'Library';
         sub.textContent = '';
         if (S.view === 'person') sub.innerHTML = `<button class="pl-link" id="pl-back-people">‹ People</button> <button class="pl-link" id="pl-rename">Rename…</button>`;
+        if (S.view === 'search') {
+            sub.innerHTML = '<button class="pl-link" id="pl-back-library">‹ Library</button>'
+                + (S.ask?.people || []).map((p, i) => ` <button class="pl-link" data-person="${i}">${esc(p.name)}</button>`).join('');
+            document.getElementById('pl-back-library').onclick = leaveSearch;
+            sub.querySelectorAll('[data-person]').forEach(b => { b.onclick = () => {
+                const p = S.ask.people[+b.dataset.person];
+                saveScroll();
+                S.person = { gallery: p.gallery, id: p.id, name: p.name };
+                show('person');
+            }; });
+        }
         const back = document.getElementById('pl-back-people');
         if (back) back.onclick = () => { saveScroll(); show('people'); };
         const ren = document.getElementById('pl-rename');
@@ -503,7 +531,7 @@
             renderSide();
         }
         const firstPage = !S.items.length;     // a new view or filter: the old tiles go (append would keep them)
-        S.items.push(...res.items.map(toItem));
+        S.items.push(...res.items.map(toItem).filter(visible));
         S.next = res.next || null;
         note();
         renderContent(!firstPage);
@@ -512,6 +540,50 @@
     function toItem(r) {
         return { ...r, name: baseName(r.path), type: 'image', selectedPerson: S.view === 'person' ? S.person : null };
     }
+
+    /** Hidden photos stay out of the library and the search. A person's pages count what they hold: left whole. */
+    const visible = (it) => !['library', 'search'].includes(S.view) || !window.isHiddenPhoto(it.path);
+
+    // ── Search by what a photo shows (plan phase 4): vault-raggae's album vectors, SFW-scoped in the main process ──
+    function askFor(ask) {
+        S.ask = ask;
+        show('search');
+    }
+    function leaveSearch() {
+        S.ask = null;
+        show('library');
+    }
+
+    async function loadSearch() {
+        const gen = S.gen;
+        const { q, like } = S.ask;
+        S.loading = true;
+        progress(true);
+        renderContent();
+        const [res, people] = await Promise.all([
+            like ? get('/v1/photos/similar', { vw_id: like.vw_id, limit: 120 }) : get('/v1/photos/search', { q, limit: 120 }),
+            q ? get('/v1/identities', { gallery: gallery(), q, limit: 5, sort: 'crops' }) : null,
+        ]);
+        if (gen !== S.gen) return;
+        S.loading = false;
+        progress(false);
+        S.ask.people = (people?.items || []).map(p => ({ id: p.id, name: p.name, gallery: gallery() }));
+        if (!res || res.error) {
+            S.error = !res ? 'Search needs the catalog; it is offline.'
+                : like && res.status === 404 ? 'Only photos of the iCloud album can be compared.' : 'Search is not available right now.';
+        } else S.items = res.items.map(toItem).filter(visible);
+        chrome();
+        renderContent();
+    }
+
+    async function moreLikeThis(it) {
+        if (!it.vw_id && window.findPhotoId) {
+            try { await window.findPhotoId(it); } catch { /* said below */ }
+        }
+        if (it.vw_id) askFor({ like: it });
+        else window.showToast('This photo is not in the catalog yet.');
+    }
+    window.photosMoreLikeThis = moreLikeThis;
 
     async function offline() {
         const was = S.offline;
@@ -544,7 +616,7 @@
             const d = mt ? new Date(mt > 1e12 ? mt : mt * 1000) : null;
             return d && !isNaN(d.getTime()) ? d.toISOString().slice(0, 19) : '';       // a bad mtime: undated
         };
-        S.items = all.map(i => ({ ...i, taken: fileDate(i.mtime), taken_from: 'file' }))
+        S.items = all.filter(visible).map(i => ({ ...i, taken: fileDate(i.mtime), taken_from: 'file' }))
             .sort((a, b) => (a.taken < b.taken ? 1 : -1));
         const monthBoundary = S.before ? S.before.slice(0, 10) : null;
         const selectedMonth = monthBoundary
@@ -672,6 +744,15 @@
         renderContent();
     }
 
+    async function loadHidden() {
+        const gen = S.gen;
+        const paths = await api().allowedPhotos(settings().hiddenPhotos || []);
+        if (gen !== S.gen) return;
+        S.items = paths.map(p => ({ path: p, name: baseName(p), type: 'image' }));
+        S.next = null;
+        renderContent();
+    }
+
     // ── Content ─────────────────────────────────────────────────────────────
     function renderContent(append) {
         const c = document.getElementById('pl-content');
@@ -682,7 +763,7 @@
         if (S.view === 'places') { renderPlaces(c); return; }
         if ((S.view === 'library' || S.view === 'folder') && (S.zoom === 'years' || S.zoom === 'months')) { renderPeriods(c); return; }
         if (!S.items.length) {
-            c.innerHTML = S.loading ? skeleton() : `<div class="pl-empty">${S.view === 'album' ? 'This album is empty. Select photos and use “Add to album”.' : 'No photos here.'}</div>`;
+            c.innerHTML = S.loading ? skeleton() : `<div class="pl-empty">${S.view === 'album' ? 'This album is empty. Select photos and use “Add to album”.' : S.error ? '' : 'No photos here.'}</div>`;
             if (!S.loading) {
                 S.pendingScroll = null;
                 S.restoringScroll = false;
@@ -691,7 +772,7 @@
             return;
         }
         // grouped by day (Days, person, folder) or one block (All Photos, album)
-        const byDay = S.view !== 'album' && S.zoom !== 'all';
+        const byDay = !['album', 'search', 'hidden'].includes(S.view) && S.zoom !== 'all';
         const start = append ? c.querySelectorAll('.pl-tile').length : 0;
         if (!append || start === 0) c.innerHTML = '';
         let section = c.lastElementChild && c.lastElementChild.classList.contains('pl-section') ? c.lastElementChild : null;
@@ -938,6 +1019,8 @@
     const ACTIONS = [
         { id: 'album', label: 'Add to album', key: '', run: (e) => addToAlbumMenu(e) },
         { id: 'fav', label: 'Favorite', key: 'F', run: () => favorite() },
+        { id: 'similar', label: 'More like this', key: '', run: () => { const it = selItems()[0]; if (it) moreLikeThis(it); } },
+        { id: 'hide', label: 'Hide', key: 'H', run: () => hide() },
         { id: 'edit', label: 'Edit', key: 'E', run: () => edit() },
         { id: 'upscale', label: 'Upscale', key: '', run: () => upscale() },
         { id: 'info', label: 'Info / People', key: 'I', run: () => toggleInfo() },
@@ -970,6 +1053,21 @@
         items.forEach(it => { if (isFav(it.path) !== anyOff) window.toggleFavorite(it.path, null, true).catch(error => window.showToast(error.message, 'error')); });
         if (window.showToast) window.showToast(`${anyOff ? 'Added to' : 'Removed from'} Favorites: ${items.length}`, 'info');
         renderContent();
+    }
+    /** Hide, or show again when every selected photo is hidden already. */
+    async function hide() {
+        const paths = selectedPaths();
+        if (!paths.length) return;
+        const on = paths.some(p => !window.isHiddenPhoto(p));
+        try { await window.setHiddenPhotos(paths, on); }
+        catch (error) { window.showToast(error.message, 'error'); return; }
+        window.showToast(on ? 'Hidden. The files are still on disk; find them under Hidden.' : 'Shown again.');
+        S.sel.clear();
+        S.focus = -1;
+        if (S.view === 'hidden') loadHidden();
+        else { S.items = S.items.filter(visible); renderContent(); }
+        renderSelBar();
+        renderSide();
     }
     function edit() {
         const it = selItems()[0];
@@ -1213,9 +1311,10 @@
         else if (k === 'ArrowDown') { e.preventDefault(); move(S.focus + columns()); }
         else if (k === 'ArrowUp') { e.preventDefault(); move(S.focus - columns()); }
         else if (k === 'Enter' || k === ' ') { if (S.focus >= 0) { e.preventDefault(); openViewer(S.focus); } }
-        else if (k === 'Escape') { if (S.sel.size) { S.sel.clear(); paintSelection(); } else if (S.view === 'person') show('people'); }
+        else if (k === 'Escape') { if (S.sel.size) { S.sel.clear(); paintSelection(); } else if (S.view === 'person') show('people'); else if (S.view === 'search') leaveSearch(); }
         else if (k === 'Delete') { if (S.sel.size) del(); }
         else if (k.toLowerCase() === 'f' && S.sel.size) favorite();
+        else if (k.toLowerCase() === 'h' && S.sel.size && !e.ctrlKey && !e.metaKey) hide();
         else if (k.toLowerCase() === 'e' && S.sel.size) edit();
         else if (k.toLowerCase() === 'i') toggleInfo();
         else if (k === '+' || k === '=') setSize(tileSize() + 20);

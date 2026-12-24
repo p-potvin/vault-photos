@@ -401,6 +401,8 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         } else if (url.pathname === '/v1/photos/facets') {
             body = { total: 2, cameras: [{ make: 'Canon', model: 'EOS R6', count: 1 }, { make: 'Apple', model: 'iPhone 12', count: 1 }],
                 lenses: [{ lens: 'RF 35mm', count: 1 }], gps: { with: 1, without: 1 }, years: [{ year: '2025', count: 2 }] };
+        } else if (url.pathname === '/v1/photos/search' || url.pathname === '/v1/photos/similar') {
+            body = { items: items.filter(item => url.searchParams.get('sfw') === '0' || item.path !== secret).map(item => ({ ...item, score: 0.7 })).reverse() };
         } else if (url.pathname === '/v1/photos/places') {
             const sfwOnly = url.searchParams.get('sfw') === '1';
             body = {
@@ -436,6 +438,31 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         assert.equal(library.query.sfw, '1', 'SFW asks the servers for safe photos only');
         assert.equal(queries.find(q => q.route === '/v1/photos/facets').query.sfw, '1');
         assert.deepEqual(await page.locator('.pl-side__name').allTextContents(), ['Library', 'Places', 'People', 'Family', 'Hidden'], 'no folder setup');
+
+        // Ask: in the server's order, safe photos only; Hide takes one out until it is shown again
+        await page.fill('#pl-ask', 'red car');
+        await page.press('#pl-ask', 'Enter');
+        await page.waitForSelector('#pl-back-library');
+        await page.waitForSelector('.pl-tile[data-i="1"]');
+        assert.deepEqual(await page.evaluate(() => window.photosLibraryState.items.map(i => i.name)), ['extra.png', 'shown.png']);
+        assert.deepEqual(queries.find(q => q.route === '/v1/photos/search').query, { q: 'red car', limit: '120', sfw: '1' });
+        await page.locator('.pl-tile').first().click();
+        await page.click('#pl-selbar [data-act="similar"]');
+        await page.waitForFunction(() => document.getElementById('pl-title').textContent === 'More like this');
+        await page.waitForSelector('.pl-tile[data-i="1"]');
+        assert.equal(queries.find(q => q.route === '/v1/photos/similar').query.sfw, '1');
+        await page.locator('.pl-tile').first().click();
+        await page.click('#pl-selbar [data-act="hide"]');
+        await page.waitForSelector('.pl-side__item[data-key="hidden"]');
+        await page.click('#pl-back-library');
+        await page.waitForSelector('.pl-tile.is-loaded');
+        assert.equal(await page.locator('.pl-tile').count(), 1);
+        await page.click('.pl-side__item[data-key="hidden"]');
+        await page.waitForFunction(() => document.getElementById('pl-title').textContent === 'Hidden' && document.querySelector('.pl-empty'));
+        assert.equal(await page.locator('.pl-tile').count(), 0, 'no safe tag in its sidecar: not listed in SFW');
+        await page.evaluate(async () => { await window.setHiddenPhotos(window.appSettings.hiddenPhotos, false); });
+        await page.click('.pl-side__item[data-key="library"]');
+        await page.waitForSelector('.pl-tile[data-i="1"]');
 
         // filters: facets fill the chips; picking a camera narrows the read
         await page.waitForSelector('#pl-f-camera option:nth-child(3)', { state: 'attached' });

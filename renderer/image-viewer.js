@@ -17,6 +17,7 @@
     let _activeAiBtn = null;
     let viewRevision = 0;
     let loadRevision = 0;
+    const VIEWED_MS = 2000;
     let returnFocus = null;
 
     function clearAiVisuals() {
@@ -152,6 +153,7 @@
                 <button class="rail-btn" id="iv-btn-more" title="More" aria-label="More" aria-controls="iv-more" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
             </nav>
             <div class="iv-more" id="iv-more" role="group" aria-label="More">
+                <button class="iv-tool-btn" id="iv-similar">More like this</button>
                 <h4>Recognize people</h4>
                 <select id="iv-gallery" aria-label="Recognition gallery">
                     <option value="">Choose gallery</option>
@@ -411,6 +413,11 @@
         };
 
         if (closeBtn) closeBtn.addEventListener('click', closeModal);
+        el('iv-similar').addEventListener('click', () => {
+            const item = imagesInGrid[currentImageIndex]?.item;
+            closeModal();
+            if (item) window.photosMoreLikeThis(item);
+        });
 
         // Grid Cycling
         if (prevBtn) prevBtn.addEventListener('click', (e) => { e.stopPropagation(); navigateImage(-1); });
@@ -624,6 +631,13 @@
         img.style.opacity = '0';
         img.src = window.sanitizePath(item.path);
         renderViewerInfo();
+        // looked at, not flicked past (src/taste.js)
+        setTimeout(() => {
+            if (revision === loadRevision && el('image-viewer-modal').style.display !== 'none') {
+                window.electronAPI.photoViewed({ path: item.path, vw_id: item.vw_id, taken: item.taken })
+                    .catch(error => console.error('View not kept:', error.message));
+            }
+        }, VIEWED_MS);
 
         img.onload = async () => {
             img.style.opacity = '1';

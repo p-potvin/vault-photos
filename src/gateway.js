@@ -107,6 +107,15 @@ class Gateway {
     /** Where the pictures were taken (vault-raggae `/v1/photos/places`): places with count, mean position and cover,
      *  countries, `unnamed` and `no_position`. */
     places(query) { return this.read('/v1/photos/places', query); }
+    /** The album by what its pictures show, and pictures like one of them. raggae-read has neither route, and would take
+     *  "search" for a photo's id: the gateway is asked directly. */
+    search(query) { return this.request('/v1/photos/search', { query, timeout: 10000 }); }
+    similar(query) { return this.request('/v1/photos/similar', { query: { ...query, vw_id: photoId(query.vw_id) }, timeout: 10000 }); }
+    putTaste(profile) {
+        return this.request('/v1/taste-profiles/vault-photos/default', {
+            method: 'PUT', contentType: 'application/json', body: JSON.stringify(profile),
+        });
+    }
     photo(id) { return this.read(`/v1/photos/${photoId(id)}`, {}); }
     mediaByPath(file) {
         if (typeof file !== 'string' || !file) throw new Error('Photo path is required');

@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     photosRequest: (gallery, id, body) => ipcRenderer.invoke('gateway:request', gallery, id, body),
     recognize: (gallery, pixels) => ipcRenderer.invoke('gateway:recognize', gallery, pixels),
     convertedPhoto: file => ipcRenderer.invoke('gateway:image', file),
+    photoViewed: photo => ipcRenderer.invoke('photo:viewed', photo),
+    allowedPhotos: files => ipcRenderer.invoke('photos:allowed', files),
     photosFolders: roots => ipcRenderer.invoke('folder:list', roots),
     scanPhotos: (roots, showAll) => ipcRenderer.invoke('folder:scan', roots, showAll),
     chooseFolder: () => ipcRenderer.invoke('folder:choose'),
