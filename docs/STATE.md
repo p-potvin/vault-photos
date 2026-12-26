@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 17:50 (Claude Opus 5.6, laptop: search by content and a small taste profile, 0.8.0)
+Last updated: Sat, 26 Dec 2026 04:18 (Claude Opus 5.6: signed installer, 0.8.1)
 
 ## Mandate
 
