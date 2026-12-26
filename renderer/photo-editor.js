@@ -310,7 +310,7 @@
         if (!btn.querySelector('.ai-applied-badge')) {
             const badge = document.createElement('span');
             badge.className = 'ai-applied-badge';
-            badge.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l4 4L19 6"/></svg>';
+            badge.innerHTML = '<svg width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 10.5l3.5 3.5L16 5.5"/></svg>';
             btn.appendChild(badge);
         }
     }
@@ -410,7 +410,7 @@
         context.drawImage(img, -img.width / 2, -img.height / 2);
         context.restore();
         context.save();
-        context.strokeStyle = '#B07CFF';
+        context.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--vwnr-accent').trim();
         context.setLineDash([indicatorSize / (2 * zoom), indicatorSize / (3 * zoom)]);
         context.lineWidth = Math.max(1, indicatorSize / 8) / zoom;
         context.strokeRect(x, y, w, h);
@@ -485,7 +485,9 @@
         const input = document.createElement('input');
         input.type = 'text';
         input.placeholder = 'Type text, then Enter';
-        input.style.cssText = `position: fixed; left: ${screenEv.clientX}px; top: ${screenEv.clientY}px; z-index: 10500; background: rgba(11,8,19,0.95); color: #fff; border: 1px solid var(--vault-accent); border-radius: 4px; padding: 6px 10px; font-size: 13px; font-family: var(--font-body); outline: none; min-width: 180px; box-shadow: 0 4px 16px rgba(0,0,0,0.7);`;
+        input.className = 'pe-text-input';
+        input.style.left = `${screenEv.clientX}px`;
+        input.style.top = `${screenEv.clientY}px`;
         document.body.appendChild(input);
         setTimeout(() => input.focus(), 0);
 
@@ -709,7 +711,7 @@
         // Left pagination arrow if more previous photos exist
         if (startIdx > 0) {
             const leftBtn = document.createElement('button');
-            leftBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>';
+            leftBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12.5 4.5L7 10l5.5 5.5"/></svg>';
             leftBtn.title = `Previous (${startIdx} more)`;
             leftBtn.setAttribute('aria-label', leftBtn.title);
             leftBtn.className = 'editor-filmstrip-nav';
@@ -738,7 +740,7 @@
         // Right pagination arrow if more upcoming photos exist
         if (endIdx < total) {
             const rightBtn = document.createElement('button');
-            rightBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>';
+            rightBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7.5 4.5L13 10l-5.5 5.5"/></svg>';
             rightBtn.title = `Next (${total - endIdx} more)`;
             rightBtn.setAttribute('aria-label', rightBtn.title);
             rightBtn.className = 'editor-filmstrip-nav';

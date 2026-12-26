@@ -14,8 +14,10 @@ const { Taste } = require('./src/taste');
 
 const execFileAsync = promisify(execFile);
 const TITLE_BAR_HEIGHT = 32;
-// The window buttons' strip takes the colour of what sits under it: the panels, or the viewer's grey stage.
-const OVERLAY_COLORS = { panel: '#F7F7F8', canvas: '#D9D9DC' };
+// The window buttons' strip takes the colour of what sits under it: vaultnoir's light --vwnr-bg, or the grey behind a
+// photo (--ui-canvas). It is 1px short of the bar, so the bar's bottom line shows under it. Symbols: --vwnr-text.
+const OVERLAY_COLORS = { panel: '#f4f5f7', canvas: '#D9D9DC' };
+const OVERLAY_SYMBOLS = '#111318';
 if (process.env.VAULT_PHOTOS_TEST_USER_DATA) app.setPath('userData', process.env.VAULT_PHOTOS_TEST_USER_DATA);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
@@ -334,9 +336,9 @@ if (hasSingleInstanceLock) {
         const window = new BrowserWindow({
             width: 1440, height: 900, minWidth: 620, minHeight: 450,
             title: 'Vault Photos',
-            backgroundColor: '#EDEDEF',
+            backgroundColor: OVERLAY_COLORS.panel,
             titleBarStyle: 'hidden',
-            titleBarOverlay: { color: OVERLAY_COLORS.panel, symbolColor: '#1D1B22', height: TITLE_BAR_HEIGHT },
+            titleBarOverlay: { color: OVERLAY_COLORS.panel, symbolColor: OVERLAY_SYMBOLS, height: TITLE_BAR_HEIGHT - 1 },
             icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
             webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
         });
@@ -347,7 +349,7 @@ if (hasSingleInstanceLock) {
         window.webContents.on('will-prevent-unload', () => window.webContents.send('app:close-requested'));
         ipcMain.on('app:close', event => { if (event.sender === window.webContents) window.close(); });
         const setOverlay = surface => {
-            try { window.setTitleBarOverlay?.({ color: OVERLAY_COLORS[surface], symbolColor: '#1D1B22', height: TITLE_BAR_HEIGHT }); } catch { /* no overlay on this platform */ }
+            try { window.setTitleBarOverlay?.({ color: OVERLAY_COLORS[surface], symbolColor: OVERLAY_SYMBOLS, height: TITLE_BAR_HEIGHT - 1 }); } catch { /* no overlay on this platform */ }
         };
         ipcMain.on('window:overlay', (event, surface) => {
             if (event.sender !== window.webContents || typeof surface !== 'string' || !Object.hasOwn(OVERLAY_COLORS, surface)) return;

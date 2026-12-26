@@ -1,6 +1,6 @@
 {
   "name": "vault-photos",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Windows photo library and editor",
   "author": "VaultWares",
   "repository": {
@@ -30,7 +30,9 @@
       "index.html",
       "renderer/**",
       "src/**",
-      "vaultwares-themes/vaultwares-revisited/revisited.css",
+      "vaultwares-themes/vaultnoir/vaultnoir.css",
+      "vaultwares-themes/vaultnoir/tokens.css",
+      "vaultwares-themes/vaultnoir/fonts/**",
       "vaultwares-themes/assets/icons/vaultwares-favicon-gold-filled-256.ico"
     ],
     "win": {

@@ -3,8 +3,8 @@
 (() => {
     const qc = {
         'Choose photo folder': 'Choisir un dossier de photos', 'Choose photo folders': 'Choisir des dossiers de photos', Navigation: 'Navigation',
-        Library: 'Bibliothèque', People: 'Personnes', 'My Albums': 'Mes albums', Folders: 'Dossiers',
-        Years: 'Années', Months: 'Mois', Days: 'Jours', 'All Photos': 'Toutes les photos',
+        Library: 'Bibliothèque', People: 'Personnes', 'My albums': 'Mes albums', Folders: 'Dossiers',
+        Years: 'Années', Months: 'Mois', Days: 'Jours', 'All photos': 'Toutes les photos',
         Performers: 'Interprètes', Gallery: 'Galerie', Celebrities: 'Célébrités', 'Show all': 'Tout afficher',
         'Search photos: beach at sunset…': 'Rechercher : plage au coucher du soleil…', 'Search photos': 'Rechercher des photos',
         'More like this': 'Photos semblables', Search: 'Recherche', Hide: 'Masquer', Hidden: 'Masquées', '‹ Library': '‹ Bibliothèque',
@@ -35,7 +35,7 @@
         'This album is empty. Select photos and use “Add to album”.':
             'Cet album est vide. Sélectionnez des photos et utilisez « Ajouter à un album ».',
         'Add to album': 'Ajouter à un album', Favorite: 'Favori', Edit: 'Modifier', Upscale: 'Agrandir', 'Upscale 4x': 'Agrandir 4x',
-        'Info / People': 'Infos / personnes', 'Show in folder': 'Afficher dans le dossier',
+        'Info / people': 'Infos / personnes', 'Show in folder': 'Afficher dans le dossier',
         Delete: 'Supprimer', 'Remove from album': 'Retirer de l’album', Retry: 'Réessayer',
         '‹ People': '‹ Personnes', '‹ All years': '‹ Toutes les années', 'Rename…': 'Renommer…',
         Taken: 'Date', Camera: 'Appareil', Lens: 'Objectif', Exposure: 'Exposition',

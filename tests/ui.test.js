@@ -124,6 +124,9 @@ test('library and people navigation run in the standalone Electron shell', { tim
         await page.waitForSelector('.pl-tile.is-loaded');
         assert.deepEqual(startupConsole.filter(message => !message.includes('fonts.googleapis.com')), []);
         assert.deepEqual(startupRequests.filter(url => !url.includes('fonts.googleapis.com')), []);
+        // the theme and its fonts are there, in the packaged app too (VAULT_PHOTOS_PACKAGED)
+        assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--vwnr-bg').trim()), '#f4f5f7', "vaultnoir's light set");
+        assert.deepEqual(await page.evaluate(async () => (await Promise.all(['14px "Inter Tight"', '12px "Geist Mono"'].map(font => document.fonts.load(font)))).map(faces => faces.length > 0)), [true, true]);
         await assertAccessible(page);
         await page.locator('.pl-tile').first().focus();
         await page.keyboard.press('ArrowRight');

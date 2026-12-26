@@ -299,3 +299,18 @@ test('the taste profile holds safe album photos only, and no path, name or body 
         assert.equal(sent.length, 1);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the installer gets every file the stylesheet loads (theme, tokens, fonts)', () => {
+    const root = path.join(__dirname, '..');
+    const listed = require('../package.json').build.files;
+    const loaded = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/url\(["']?([^"')]+)["']?\)/g)]
+        .map(match => path.resolve(path.dirname(file), match[1]))
+        .flatMap(target => [target, ...(target.endsWith('.css') ? loaded(target) : [])]);
+    const files = [...new Set(loaded(path.join(root, 'renderer', 'app.css')))];
+    assert.ok(files.some(file => file.endsWith('.woff2')), 'the fonts are packaged locally');
+    for (const file of files) {
+        const name = path.relative(root, file).replaceAll('\\', '/');
+        assert.ok(fs.existsSync(file), `${name} exists (git submodule update --init)`);
+        assert.ok(listed.some(entry => entry === name || (entry.endsWith('/**') && name.startsWith(entry.slice(0, -2)))), `${name} is in build.files`);
+    }
+});
