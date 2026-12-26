@@ -25,4 +25,6 @@ npm test
 npm run dist
 ```
 
+`npm run dist` signs the installer with the "VaultWares" certificate of the Windows user when there is one, takes the next third number without rewriting `package.json`, and removes the installers before it (`scripts/build-installer.cjs`).
+
 The test suite uses a local mock gateway and a temporary Electron profile. The shared Redesign CSS references online fonts, but the app's content-security policy blocks external stylesheets; installed fonts and system fallbacks are used instead.
