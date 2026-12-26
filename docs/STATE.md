@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 26 Dec 2026 04:18 (Claude Opus 5.6: signed installer, 0.8.1)
+Last updated: Sat, 26 Dec 2026 11:15 (Claude Opus 5.6: vaultnoir light, 0.9.0)
 
 ## Mandate
 
@@ -13,6 +13,13 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.9.0** (Sat 26 Dec, michael): the app wears **vaultnoir, light**, with the violet accent. `renderer/app.css` loads
+  the theme in its own CSS layer, so any rule of the app wins over it; every colour, font, radius and duration is a
+  `--vwnr-*` token (the old `--ui-*`, `--vault-*` and `--vt-*` names are gone). Exceptions: `--ui-canvas`, the neutral
+  grey behind a photo, and the window-button strip in `main.js`, which cannot read CSS. Inter Tight for words,
+  Geist Mono for numbers, paths and keys; labels in sentence case; vaultnoir's icons where it has one. Sizes stay
+  compact. The accent is `data-accent` on `<html>` in `index.html`. The installer takes the theme's css and fonts
+  (`build.files`; a test checks that nothing the stylesheet loads is missing from it).
 - **0.8.0** (Thu 24 Dec, phase 4 of the catalogue plan): an Ask bar in the library ("beach at sunset", Enter), "More like
   this" on a selected photo and in the viewer's More menu, and the people whose name matches the question (the gallery
   picked in People). It searches the iCloud album only, through vault-raggae's `/v1/photos/search` and `/similar`
@@ -20,8 +27,7 @@ and People through the vault-raggae gateway and works on local folders when the 
   the search; Hidden in the sidebar shows them again. **Taste** (`src/taste.js`): favourites, photos looked at for 2 s
   (`views.json` in the profile folder) and hidden photos, sent as `vault-photos/default` over loopback only, 5 minutes
   after a change. Only album photos tagged safe count; no path, name, place, face or body tag is sent.
-- **0.7.0** (#14, Sat 19 Dec, phase 1 of `docs/PLAN-20261219-EDITOR.md`): light neutral theme (`--ui-*` tokens in
-  `renderer/app.css`; the theme's console tokens are re-pointed there, so library, viewer, editor and dialogs follow);
+- **0.7.0** (#14, Sat 19 Dec, phase 1 of `docs/PLAN-20261219-EDITOR.md`): light neutral theme (replaced in 0.9.0);
   the photo sits on `--ui-canvas` grey; the window-button strip switches colour with the viewer (`window:overlay` IPC).
   Editor: the active tool's name, hint and options in a 240 px dock beside the tool column; a 220 px right column
   with Layers (one Photo layer with thumbnail and size until phase 2) and a clickable, named History; `\` or the
@@ -63,6 +69,8 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## In flight
 
+- **vaultwares-themes#31 (michael merges)** holds the vaultnoir this app uses (Geist Mono): the submodule points at a
+  commit of its branch, which stays valid after a merge commit. Merge it first.
 - **vault-raggae#243 (v0.67.1, michael merges):** places' mean positions rounded to 2 decimals (~1 km). The app
   needs no change for it.
 
@@ -70,7 +78,7 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 0. **Editor redesign: `docs/PLAN-20261219-EDITOR.md`** (interview with michael, Sat 19 Dec): light neutral theme,
    tools left with their options docked beside them, layers + history on the right, AI as local services through
-   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7.0, light theme + layout) shipped Sat 19 Dec; phase 2 (0.8, layer document) next.
+   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7.0, light theme + layout) shipped Sat 19 Dec; phase 2 (layer document) next; the version numbers in the plan are taken.
 Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **4** -> 5 -> 7 -> 9 -> 8 -> 10
 (9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 

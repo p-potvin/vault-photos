@@ -98,7 +98,7 @@
         tools.innerHTML = `<button type="button" class="pl-map__btn" data-z="in" aria-label="Zoom in" title="Zoom in">+</button>
             <button type="button" class="pl-map__btn" data-z="out" aria-label="Zoom out" title="Zoom out">−</button>
             <button type="button" class="pl-map__btn" data-z="fit" aria-label="Show every place" title="Show every place">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>`;
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>`;
         wrap.append(svg, tools);
         host.append(wrap);
 
