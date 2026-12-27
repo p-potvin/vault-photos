@@ -14,6 +14,8 @@ const DEFAULT_VISION_URL = 'http://127.0.0.1:7717';
 const DEFAULT_UPSCALE_URL = 'http://127.0.0.1:7711';
 const DEFAULT_CONDUCTOR_URL = 'http://127.0.0.1:7700';
 const DEFAULT_BG_REMOVE_MODEL = 'birefnet-lite';
+const DEFAULT_DETECT_MODEL = 'yolo11m-seg';
+const DEFAULT_DEPTH_MODEL = 'depth-anything-v2-small';
 
 const SHARED_UPSCALE_OPS = new Set(['upscale.image', 'background.remove', 'face.restore']);
 
@@ -286,18 +288,41 @@ class AiBridge {
                 serviceInputs.mask = maskPath;
             }
 
-            // Copy scalar/structured inputs supported by vision/upscale ops
-            for (const key of ['model', 'scale', 'tile', 'strength', 'fidelity', 'confidence', 'prompt', 'points', 'labels', 'box', 'refineMatte']) {
+            // Copy scalar/structured inputs supported by vision/upscale ops (aligned to server.py contract)
+            for (const key of ['model', 'strength', 'fidelity', 'points', 'labels', 'box', 'bboxes', 'session_id', 'text', 'conf', 'outscale', 'tile_size', 'refine_matte']) {
                 if (rawInputs[key] !== undefined && rawInputs[key] !== '') {
                     serviceInputs[key] = rawInputs[key];
                 }
             }
+            // Map legacy/camelCase input keys to server.py field names
+            if (serviceInputs.text === undefined && rawInputs.prompt !== undefined && rawInputs.prompt !== '') {
+                serviceInputs.text = rawInputs.prompt;
+            }
+            if (serviceInputs.conf === undefined && rawInputs.confidence !== undefined && rawInputs.confidence !== '') {
+                serviceInputs.conf = rawInputs.confidence;
+            }
+            if (serviceInputs.outscale === undefined && rawInputs.scale !== undefined && rawInputs.scale !== '') {
+                serviceInputs.outscale = rawInputs.scale;
+            }
+            if (serviceInputs.tile_size === undefined && rawInputs.tile !== undefined && rawInputs.tile !== '') {
+                serviceInputs.tile_size = rawInputs.tile;
+            }
+            if (serviceInputs.refine_matte === undefined && rawInputs.refineMatte !== undefined && rawInputs.refineMatte !== '') {
+                serviceInputs.refine_matte = Boolean(rawInputs.refineMatte);
+            }
+            if (serviceInputs.session_id === undefined && rawInputs.embedding_id !== undefined && rawInputs.embedding_id !== '') {
+                serviceInputs.session_id = rawInputs.embedding_id;
+            }
             if (op === 'background.remove' && !serviceInputs.model) {
                 serviceInputs.model = DEFAULT_BG_REMOVE_MODEL;
+            } else if (op === 'detect.objects' && !serviceInputs.model) {
+                serviceInputs.model = DEFAULT_DETECT_MODEL;
+            } else if (op === 'depth.estimate' && !serviceInputs.model) {
+                serviceInputs.model = DEFAULT_DEPTH_MODEL;
             }
 
-            if (imageHash && op.startsWith('segment.') && this.embeddingCache.has(imageHash)) {
-                serviceInputs.embedding_id = this.embeddingCache.get(imageHash);
+            if (imageHash && op.startsWith('segment.') && !serviceInputs.session_id && this.embeddingCache.has(imageHash)) {
+                serviceInputs.session_id = this.embeddingCache.get(imageHash);
             }
 
             const cacheKey = imageHash && !rawInputs.maskDataUrl
@@ -344,20 +369,27 @@ class AiBridge {
                 throw lastErr || new Error(`Operation ${op} failed`);
             }
 
-            if (imageHash && outputs.embedding_id) {
-                this.embeddingCache.set(imageHash, outputs.embedding_id);
+            const sessionId = outputs.session_id || outputs.embedding_id;
+            if (imageHash && sessionId) {
+                this.embeddingCache.set(imageHash, sessionId);
             }
 
             // Convert output file artifacts into inline data URLs before cleaning up jobDir
             const response = { ok: true, jobId, ...outputs };
-            if (outputs.image && typeof outputs.image === 'string') {
-                response.imageDataUrl = await fileToDataUrl(outputs.image);
+            if (sessionId && !response.session_id) {
+                response.session_id = sessionId;
             }
-            if (outputs.mask && typeof outputs.mask === 'string') {
-                response.maskDataUrl = await fileToDataUrl(outputs.mask);
+            const imageOut = outputs.image || outputs.image_path || outputs.cutout_path;
+            const maskOut = outputs.mask || outputs.mask_path;
+            const depthOut = outputs.depth || outputs.depth_path;
+            if (imageOut && typeof imageOut === 'string') {
+                response.imageDataUrl = await fileToDataUrl(imageOut);
             }
-            if (outputs.depth && typeof outputs.depth === 'string') {
-                response.depthDataUrl = await fileToDataUrl(outputs.depth);
+            if (maskOut && typeof maskOut === 'string') {
+                response.maskDataUrl = await fileToDataUrl(maskOut);
+            }
+            if (depthOut && typeof depthOut === 'string') {
+                response.depthDataUrl = await fileToDataUrl(depthOut);
             }
 
             if (cacheKey) {
@@ -404,6 +436,8 @@ module.exports = {
     DEFAULT_UPSCALE_URL,
     DEFAULT_CONDUCTOR_URL,
     DEFAULT_BG_REMOVE_MODEL,
+    DEFAULT_DETECT_MODEL,
+    DEFAULT_DEPTH_MODEL,
     parseDataUrlPng,
     consumeSseJobStream,
     AiBridge,

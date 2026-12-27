@@ -736,8 +736,8 @@
             { label: 'Remove background', run: () => aiController.removeBackground(doc, getCompositePixels(), { model: bgModelSelect.value || 'birefnet-lite' }) },
             { label: 'Smart upscale', run: () => aiController.upscaleDocument(doc, getCompositePixels(), { scale: 2 }) },
             { label: 'Enhance details', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'enhance.detail', 'Enhance details', {}) },
-            { label: 'AI denoise', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'denoise.image', 'AI denoise', {}) },
-            { label: 'Restore faces', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'restore.faces', 'Restore faces', {}) },
+            { label: 'AI denoise', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'enhance.denoise', 'AI denoise', {}) },
+            { label: 'Restore faces', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'face.restore', 'Restore faces', {}) },
             { label: 'Depth bokeh', run: () => aiController.estimateDepthForBokeh(doc, getCompositePixels(), {}) },
             { label: 'Inpaint selection', run: () => {
                 const sel = ensureSelection();

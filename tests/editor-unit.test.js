@@ -357,3 +357,124 @@ test('Background removal defaults to birefnet-lite with rmbg-2.0 selectable; bui
         assert.ok(envWithLowerKey.Path.startsWith(`${gsBin}${path.delimiter}`));
     }
 });
+
+test('AiBridge and photo-editor contracts match vision server.py fields, op IDs and output paths', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const os = require('node:os');
+    const {
+        AiBridge,
+        DEFAULT_BG_REMOVE_MODEL,
+        DEFAULT_DETECT_MODEL,
+        DEFAULT_DEPTH_MODEL,
+    } = require('../src/editor/ai-bridge');
+
+    assert.equal(DEFAULT_BG_REMOVE_MODEL, 'birefnet-lite');
+    assert.equal(DEFAULT_DETECT_MODEL, 'yolo11m-seg');
+    assert.equal(DEFAULT_DEPTH_MODEL, 'depth-anything-v2-small');
+
+    // Static check on renderer/photo-editor.js op IDs
+    const editorSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'photo-editor.js'), 'utf8');
+    assert.match(editorSrc, /'enhance\.denoise'/);
+    assert.match(editorSrc, /'face\.restore'/);
+    assert.doesNotMatch(editorSrc, /'denoise\.image'/);
+    assert.doesNotMatch(editorSrc, /'restore\.faces'/);
+
+    // Static check on renderer/editor/tools/ai-tools.js aligned defaults & keys
+    const aiToolsSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'editor', 'tools', 'ai-tools.js'), 'utf8');
+    assert.match(aiToolsSrc, /'yolo11m-seg'/);
+    assert.match(aiToolsSrc, /'depth-anything-v2-small'/);
+    assert.match(aiToolsSrc, /inputs\.text\s*=/);
+    assert.match(aiToolsSrc, /\bconf\s*:/);
+    assert.match(aiToolsSrc, /\brefine_matte\s*:/);
+    assert.match(aiToolsSrc, /\boutscale\s*:/);
+
+    const onePxPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+    );
+    const dataUrl = `data:image/png;base64,${onePxPng.toString('base64')}`;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-contract-'));
+    const imgFile = path.join(tmpDir, 'out.png');
+    const maskFile = path.join(tmpDir, 'mask.png');
+    const depthFile = path.join(tmpDir, 'depth.png');
+    const cutoutFile = path.join(tmpDir, 'cutout.png');
+    fs.writeFileSync(imgFile, onePxPng);
+    fs.writeFileSync(maskFile, onePxPng);
+    fs.writeFileSync(depthFile, onePxPng);
+    fs.writeFileSync(cutoutFile, onePxPng);
+
+    const posted = [];
+    const nextOutputs = [];
+    const mockFetch = async (url, opts = {}) => {
+        const pathname = new URL(String(url)).pathname;
+        if (pathname === '/run' && opts.method === 'POST') {
+            posted.push(JSON.parse(opts.body));
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        if (pathname.endsWith('/events')) {
+            const outputs = nextOutputs.shift() || {};
+            const sse = `event: done\ndata: ${JSON.stringify({ outputs })}\n\n`;
+            return {
+                ok: true,
+                body: (async function* () { yield sse; })(),
+            };
+        }
+        return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+    };
+
+    try {
+        const bridge = new AiBridge({
+            visionUrl: 'http://127.0.0.1:7717',
+            upscaleUrl: 'http://127.0.0.1:7711',
+            conductorUrl: 'http://127.0.0.1:7700',
+            fetchImpl: mockFetch,
+        });
+
+        // 1. background.remove: refineMatte -> refine_matte, image_path + mask_path -> data URLs
+        nextOutputs.push({ image_path: imgFile, mask_path: maskFile });
+        const bgRes = await bridge.runOperation('background.remove', { imageDataUrl: dataUrl, refineMatte: true });
+        assert.equal(posted[0].inputs.model, 'birefnet-lite');
+        assert.equal(posted[0].inputs.refine_matte, true);
+        assert.equal(posted[0].inputs.refineMatte, undefined);
+        assert.ok(bgRes.imageDataUrl.startsWith('data:image/png;base64,'));
+        assert.ok(bgRes.maskDataUrl.startsWith('data:image/png;base64,'));
+
+        // 2. segment.text: prompt -> text, caches session_id for follow-up segment.points
+        nextOutputs.push({ mask_path: maskFile, cutout_path: cutoutFile, session_id: 'sam-sess-42' });
+        const segTextRes = await bridge.runOperation('segment.text', { imageDataUrl: dataUrl, prompt: 'person' });
+        assert.equal(posted[1].inputs.text, 'person');
+        assert.equal(posted[1].inputs.prompt, undefined);
+        assert.ok(segTextRes.imageDataUrl.startsWith('data:image/png;base64,'));
+        assert.ok(segTextRes.maskDataUrl.startsWith('data:image/png;base64,'));
+        assert.equal(segTextRes.session_id, 'sam-sess-42');
+
+        nextOutputs.push({ mask_path: maskFile });
+        await bridge.runOperation('segment.points', { imageDataUrl: dataUrl, points: [[1, 1]], labels: [1] });
+        assert.equal(posted[2].inputs.session_id, 'sam-sess-42');
+
+        // 3. detect.objects: confidence -> conf, default model yolo11m-seg
+        nextOutputs.push({ mask_path: maskFile, count: 0, detections: [] });
+        await bridge.runOperation('detect.objects', { imageDataUrl: dataUrl, confidence: 0.42 });
+        assert.equal(posted[3].inputs.conf, 0.42);
+        assert.equal(posted[3].inputs.confidence, undefined);
+        assert.equal(posted[3].inputs.model, 'yolo11m-seg');
+
+        // 4. upscale.image: scale -> outscale, tile -> tile_size
+        nextOutputs.push({ image_path: imgFile });
+        const upRes = await bridge.runOperation('upscale.image', { imageDataUrl: dataUrl, scale: 2, tile: 256 });
+        assert.equal(posted[4].inputs.outscale, 2);
+        assert.equal(posted[4].inputs.tile_size, 256);
+        assert.equal(posted[4].inputs.scale, undefined);
+        assert.equal(posted[4].inputs.tile, undefined);
+        assert.ok(upRes.imageDataUrl.startsWith('data:image/png;base64,'));
+
+        // 5. depth.estimate: default model depth-anything-v2-small, depth_path -> depthDataUrl
+        nextOutputs.push({ depth_path: depthFile });
+        const depthRes = await bridge.runOperation('depth.estimate', { imageDataUrl: dataUrl });
+        assert.equal(posted[5].inputs.model, 'depth-anything-v2-small');
+        assert.ok(depthRes.depthDataUrl.startsWith('data:image/png;base64,'));
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});

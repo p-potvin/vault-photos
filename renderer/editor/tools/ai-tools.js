@@ -151,7 +151,7 @@
             const inputs = { imageDataUrl, model: opts.model || 'sam3' };
             if (opts.text && String(opts.text).trim()) {
                 op = 'segment.text';
-                inputs.prompt = String(opts.text).trim();
+                inputs.text = String(opts.text).trim();
             } else if (opts.box) {
                 op = 'segment.box';
                 inputs.box = opts.box; // [x1, y1, x2, y2]
@@ -159,8 +159,14 @@
                 inputs.points = opts.points || [];
                 inputs.labels = opts.labels || (inputs.points.map(p => (p.positive === false ? 0 : 1)));
             }
+            if (opts.session_id) {
+                inputs.session_id = opts.session_id;
+            }
 
             const res = await this._invokeOp(op, inputs, opts.onProgress);
+            if (res.session_id || res.embedding_id) {
+                this.samSessionId = res.session_id || res.embedding_id;
+            }
             const maskUrl = res.maskDataUrl || (res.maskPath ? (window.sanitizePath ? window.sanitizePath(res.maskPath) : res.maskPath) : null) || res.imageDataUrl;
             if (!maskUrl) throw new Error('No segmentation mask returned');
 
@@ -180,8 +186,8 @@
             const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
             const res = await this._invokeOp('detect.objects', {
                 imageDataUrl,
-                confidence: opts.confidence ?? 0.25,
-                model: opts.model || 'yolo11',
+                conf: opts.conf ?? opts.confidence ?? 0.25,
+                model: opts.model || 'yolo11m-seg',
             }, opts.onProgress);
             this.detectedObjects = Array.isArray(res.objects || res.detections) ? (res.objects || res.detections) : [];
             return this.detectedObjects;
@@ -195,7 +201,7 @@
             const res = await this._invokeOp('background.remove', {
                 imageDataUrl,
                 model: opts.model || 'birefnet-lite',
-                refineMatte: !!opts.refineMatte,
+                refine_matte: !!(opts.refine_matte ?? opts.refineMatte),
             }, opts.onProgress);
 
             const maskSrc = res.maskDataUrl || (res.maskPath ? (window.sanitizePath ? window.sanitizePath(res.maskPath) : res.maskPath) : null)
@@ -226,7 +232,7 @@
             const res = await this._invokeOp('upscale.image', {
                 imageDataUrl,
                 sourcePath: opts.sourcePath || doc.sourcePath || null,
-                scale: opts.scale || 4,
+                outscale: opts.outscale ?? opts.scale ?? 4,
                 model: opts.model || '',
             }, opts.onProgress);
 
@@ -317,7 +323,7 @@
             const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
             const res = await this._invokeOp('depth.estimate', {
                 imageDataUrl,
-                model: opts.model || 'depth-anything-v2',
+                model: opts.model || 'depth-anything-v2-small',
             }, opts.onProgress);
 
             const depthSrc = res.depthDataUrl || res.maskDataUrl || res.imageDataUrl
