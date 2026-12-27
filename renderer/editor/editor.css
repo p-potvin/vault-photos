@@ -1,0 +1,438 @@
+/* Vault Photos — Modular Photoshop Express+ Editor Styles
+   Strictly uses --vwnr-* theme tokens and compact control metrics (no raw hex colours, no data: URLs). */
+
+.editor-dock {
+  flex: 0 0 264px;
+  width: 264px;
+  padding: 6px 10px 12px;
+}
+
+.editor-side {
+  flex: 0 0 244px;
+  width: 244px;
+}
+
+/* Top document action bar inside editor-main */
+.pe-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: var(--title-bar-h);
+  padding: 3px 8px;
+  background: var(--vwnr-bg);
+  border-bottom: 1px solid var(--vwnr-line);
+}
+
+.pe-topbar__group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pe-topbar__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--vwnr-line-2);
+}
+
+.pe-chip-btn {
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font: 500 12px var(--vwnr-font-ui);
+  cursor: pointer;
+  transition: background var(--vwnr-fast) var(--vwnr-ease);
+}
+
+.pe-chip-btn:hover {
+  background: var(--vwnr-surface-2);
+}
+
+.pe-chip-btn[aria-pressed="true"],
+.pe-chip-btn.is-active {
+  background: var(--vwnr-accent-softer);
+  border-color: var(--vwnr-accent-soft);
+  color: var(--vwnr-accent-text);
+}
+
+.pe-btn-accent {
+  background: var(--vwnr-accent-softer) !important;
+  border-color: var(--vwnr-accent-soft) !important;
+  color: var(--vwnr-accent-text) !important;
+  font-weight: 600 !important;
+}
+
+.pe-btn-accent:hover {
+  background: var(--vwnr-accent-soft) !important;
+}
+
+/* Canvas stage stack: main 2D canvas + non-destructive vector/selection overlay canvas */
+.pe-stage-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+}
+
+#photo-editor-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Sub-tabs inside Adjust, Effects, Tools & AI panels */
+.pe-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 2px 0 6px;
+}
+
+.pe-tab {
+  flex: 1 1 auto;
+  min-height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--vwnr-line);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface-2);
+  color: var(--vwnr-text);
+  font: 500 11.5px var(--vwnr-font-ui);
+  cursor: pointer;
+}
+
+.pe-tab:hover {
+  background: var(--vwnr-surface-3);
+}
+
+.pe-tab[aria-selected="true"],
+.pe-tab.is-active {
+  background: var(--vwnr-accent-softer);
+  border-color: var(--vwnr-accent-soft);
+  color: var(--vwnr-accent-text);
+  font-weight: 600;
+}
+
+.pe-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 0;
+  border-top: 1px solid var(--vwnr-line);
+}
+
+.pe-section:first-child {
+  border-top: 0;
+}
+
+.pe-section__title {
+  margin: 2px 0;
+  color: var(--vwnr-muted);
+  font: 600 11px var(--vwnr-font-ui);
+}
+
+.pe-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+  font-size: 12.5px;
+  color: var(--vwnr-text);
+}
+
+.pe-control-row input[type="range"] {
+  width: 112px;
+  min-height: 20px;
+}
+
+.pe-control-row select,
+.pe-control-row input[type="number"],
+.pe-control-row input[type="text"] {
+  min-height: 24px;
+  width: 118px;
+  padding: 0 6px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font-size: 12px;
+}
+
+/* Histogram & Spline Curves Canvas Widgets */
+.pe-hist-box,
+.pe-curves-box {
+  width: 100%;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  display: block;
+}
+
+.pe-curves-box {
+  cursor: crosshair;
+}
+
+/* Presets Grid */
+.pe-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 2px 0;
+}
+
+.pe-preset-chip {
+  min-height: 25px;
+  padding: 0 4px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font: 500 11.5px var(--vwnr-font-ui);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pe-preset-chip:hover {
+  background: var(--vwnr-surface-2);
+}
+
+.pe-preset-chip.is-active,
+.pe-preset-chip[aria-pressed="true"] {
+  background: var(--vwnr-accent-softer);
+  border-color: var(--vwnr-accent-soft);
+  color: var(--vwnr-accent-text);
+  font-weight: 600;
+}
+
+/* Swatches bar in tool rail / dock */
+.pe-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.pe-swatch-readout {
+  font: 11px var(--vwnr-font-mono);
+  color: var(--vwnr-muted);
+}
+
+/* Multi-layer stack controls on right panel */
+.pe-layer-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--vwnr-line);
+}
+
+.pe-layer-props {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--vwnr-line);
+  font-size: 12px;
+}
+
+.pe-layer-props select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font-size: 11.5px;
+}
+
+.pe-layer-props input[type="range"] {
+  width: 68px;
+  min-height: 20px;
+}
+
+.editor-layers {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.editor-layer {
+  cursor: pointer;
+  gap: 6px;
+}
+
+.editor-layer:hover {
+  background: var(--vwnr-surface-2);
+}
+
+.editor-layer.is-active:hover {
+  background: var(--vwnr-surface-3);
+}
+
+.pe-layer-vis,
+.pe-layer-mini {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--vwnr-radius-xs);
+  background: transparent;
+  color: var(--vwnr-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pe-layer-vis:hover,
+.pe-layer-mini:hover {
+  background: var(--vwnr-surface-2);
+  color: var(--vwnr-text);
+}
+
+.pe-layer-mask-badge {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-xs);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font: 600 10px var(--vwnr-font-mono);
+}
+
+.pe-layer-mask-badge.is-editing {
+  background: var(--vwnr-accent-softer);
+  border-color: var(--vwnr-accent-soft);
+  color: var(--vwnr-accent-text);
+}
+
+/* AI Status & Progress Bar */
+.pe-ai-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--vwnr-line);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface-2);
+  font-size: 11.5px;
+  color: var(--vwnr-text);
+}
+
+.pe-ai-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vwnr-muted);
+  margin-right: 4px;
+}
+
+.pe-ai-dot.is-online {
+  background: var(--vwnr-success);
+}
+
+.pe-ai-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--vwnr-radius-xs);
+  background: var(--vwnr-surface-3);
+  overflow: hidden;
+}
+
+.pe-ai-progress__bar {
+  height: 100%;
+  background: var(--vwnr-accent);
+  transition: width var(--vwnr-fast) var(--vwnr-ease);
+}
+
+/* Modal Dialogs (New Canvas, Resize, Color Profile, Export) */
+.pe-modal-dialog {
+  width: min(420px, 92vw);
+}
+
+.pe-dialog-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.pe-dialog-title {
+  margin: 0;
+  font-size: var(--vwnr-text-md);
+  color: var(--vwnr-text);
+}
+
+.pe-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pe-dialog-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--vwnr-text);
+}
+
+.pe-dialog-field :is(input[type="text"], input[type="number"], select) {
+  width: 190px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+}
+
+.pe-dialog-field input[type="range"] {
+  width: 190px;
+}
+
+.pe-anchor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  gap: 3px;
+}
+
+.pe-anchor-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-xs);
+  background: var(--vwnr-surface-2);
+  color: var(--vwnr-text);
+  cursor: pointer;
+}
+
+.pe-anchor-btn.is-active {
+  background: var(--vwnr-accent-softer);
+  border-color: var(--vwnr-accent-soft);
+  color: var(--vwnr-accent-text);
+  font-weight: 700;
+}
+
+/* Drag-and-drop highlight */
+.editor-viewport.is-drop-target {
+  outline: 2px dashed var(--vwnr-accent);
+  outline-offset: -6px;
+}

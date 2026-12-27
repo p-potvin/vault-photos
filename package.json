@@ -33,11 +33,15 @@
       "vaultwares-themes/vaultnoir/vaultnoir.css",
       "vaultwares-themes/vaultnoir/tokens.css",
       "vaultwares-themes/vaultnoir/fonts/**",
-      "vaultwares-themes/assets/icons/vaultwares-favicon-gold-filled-256.ico"
+      "public/assets/icons/vaultwares-favicon-gold-filled-256.ico"
     ],
     "win": {
       "target": "nsis",
-      "icon": "vaultwares-themes/assets/icons/vaultwares-favicon-gold-filled-256.ico"
+      "icon": "public/assets/icons/vaultwares-favicon-gold-filled-256.ico"
     }
+  },
+  "dependencies": {
+    "ag-psd": "^34.4.1",
+    "fflate": "^0.8.4"
   }
 }

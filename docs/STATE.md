@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 26 Dec 2026 11:15 (Claude Opus 5.6: vaultnoir light, 0.9.0)
+Last updated: Sat, 26 Dec 2026 23:45 (Photoshop Express+ editor, Ghostscript PDF raster import, BiRefNet-Lite default)
 
 ## Mandate
 
@@ -13,6 +13,10 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **Editor branch `vw-codex-photo-editor-ps-express`** (Sat 26 Dec): modular Photoshop Express+ editor (`renderer/editor/**`,
+  `src/editor/**`) with layered documents, 16 blend modes, WebGL2/CPU filters, selections/retouch/transform tools, AI vision
+  bridge (`birefnet-lite` default for `background.remove`, `rmbg-2.0` selectable via `#pe-ai-bg-model`), and multi-format
+  import/export including live PDF raster re-import via Ghostscript 10.08.1 (auto-detected under `C:\Program Files\gs\gs*\bin`).
 - **0.9.0** (Sat 26 Dec, michael): the app wears **vaultnoir, light**, with the violet accent. `renderer/app.css` loads
   the theme in its own CSS layer, so any rule of the app wins over it; every colour, font, radius and duration is a
   `--vwnr-*` token (the old `--ui-*`, `--vault-*` and `--vt-*` names are gone). Exceptions: `--ui-canvas`, the neutral

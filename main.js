@@ -11,6 +11,12 @@ const { Gateway, GatewayError } = require('./src/gateway');
 const sfw = require('./src/sfw');
 const raggaeOps = require('./src/raggae-ops');
 const { Taste } = require('./src/taste');
+const { AiBridge } = require('./src/editor/ai-bridge');
+
+let editorFormats = null;
+try { editorFormats = require('./src/editor/formats'); } catch (_) { editorFormats = null; }
+let editorColorProfile = null;
+try { editorColorProfile = require('./src/editor/color-profile'); } catch (_) { editorColorProfile = null; }
 
 const execFileAsync = promisify(execFile);
 const TITLE_BAR_HEIGHT = 32;
@@ -319,6 +325,95 @@ function registerIpc() {
         const names = JSON.parse(stdout);
         return Array.isArray(names) ? names : [names];
     });
+
+    // ── Editor Multi-Format Import/Export, Color Profile & AI Vision Bridge ─
+    const aiBridge = new AiBridge();
+    ipcMain.handle('editor:formats', () => (editorFormats ? editorFormats.listSupportedFormats() : []));
+    ipcMain.handle('editor:open-dialog', async (_event, opts = {}) => {
+        const filters = editorFormats
+            ? editorFormats.buildFileDialogFilters('import')
+            : [{ name: 'Images & Documents', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'avif', 'psd', 'ora', 'xcf', 'kra', 'vpdoc'] }];
+        const result = await dialog.showOpenDialog({
+            title: opts.title || 'Open Image or Project',
+            properties: ['openFile'],
+            filters,
+        });
+        if (result.canceled || !result.filePaths.length) return { canceled: true };
+        const filePath = result.filePaths[0];
+        if (!editorFormats) throw new Error('Format codecs unavailable');
+        const doc = await editorFormats.importDocument(filePath, opts);
+        return { canceled: false, filePath, doc };
+    });
+    ipcMain.handle('editor:read-file', async (_event, filePath, opts = {}) => {
+        if (!filePath || !path.isAbsolute(filePath)) throw new Error('Invalid file path');
+        if (!editorFormats) throw new Error('Format codecs unavailable');
+        const doc = await editorFormats.importDocument(filePath, opts);
+        return { ok: true, filePath, doc };
+    });
+    ipcMain.handle('editor:export-dialog', async (_event, { doc, defaultPath, options = {} } = {}) => {
+        const ext = options.format ? String(options.format).replace(/^\./, '').toLowerCase() : 'png';
+        const filters = editorFormats
+            ? editorFormats.buildFileDialogFilters('export')
+            : [{ name: ext.toUpperCase(), extensions: [ext] }];
+        // Put the requested format filter first so save dialog defaults to the chosen extension
+        const matchingIdx = filters.findIndex(f => f.extensions.includes(ext) && f.extensions.length <= 2);
+        const orderedFilters = matchingIdx > 0
+            ? [filters[matchingIdx], ...filters.filter((_, i) => i !== matchingIdx)]
+            : filters;
+        const result = await dialog.showSaveDialog({
+            title: options.title || 'Export Image or Project',
+            defaultPath: defaultPath || `untitled.${ext}`,
+            filters: orderedFilters,
+        });
+        if (result.canceled || !result.filePath) return { canceled: true };
+        if (editorFormats) {
+            await editorFormats.exportDocument(doc, result.filePath, options);
+        } else if (options.dataUrl) {
+            const m = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(options.dataUrl);
+            if (!m) throw new Error('Invalid fallback dataUrl');
+            await fs.writeFile(result.filePath, Buffer.from(m[1], 'base64'));
+        } else {
+            throw new Error('Format codecs unavailable');
+        }
+        return { canceled: false, outputPath: result.filePath };
+    });
+    ipcMain.handle('editor:export-file', async (_event, { doc, outputPath, options = {} } = {}) => {
+        if (!outputPath || !path.isAbsolute(outputPath)) throw new Error('Invalid output path');
+        if (!editorFormats) throw new Error('Format codecs unavailable');
+        return editorFormats.exportDocument(doc, outputPath, options);
+    });
+    ipcMain.handle('editor:load-lut-dialog', async () => {
+        const result = await dialog.showOpenDialog({
+            title: 'Load 3D LUT (.cube)',
+            properties: ['openFile'],
+            filters: [{ name: '3D LUT (.cube)', extensions: ['cube'] }],
+        });
+        if (result.canceled || !result.filePaths.length) return { canceled: true };
+        const filePath = result.filePaths[0];
+        const text = await fs.readFile(filePath, 'utf8');
+        return { canceled: false, filePath, name: path.basename(filePath, path.extname(filePath)), text };
+    });
+    ipcMain.handle('editor:color-profile', async (_event, action, payload = {}) => {
+        if (!editorColorProfile) return { error: 'Color profile engine unavailable' };
+        if (action === 'list') return editorColorProfile.listColorProfiles();
+        if (action === 'inspect' && payload.filePath) return editorColorProfile.inspectFileColorProfile(payload.filePath);
+        return { ok: true };
+    });
+    ipcMain.handle('ai:status', () => aiBridge.status());
+    ipcMain.handle('ai:models', () => aiBridge.listModels());
+    ipcMain.handle('ai:run', async (event, { op, inputs } = {}) => {
+        try {
+            return await aiBridge.runOperation(op, inputs, {
+                onProgress: progress => {
+                    if (!event.sender.isDestroyed()) event.sender.send('ai:progress', progress);
+                },
+            });
+        } catch (error) {
+            return { ok: false, error: error.message, cancelled: !!error.cancelled };
+        }
+    });
+    ipcMain.handle('ai:cancel', (_event, jobId) => aiBridge.cancelJob(jobId));
+    ipcMain.handle('ai:unload', () => aiBridge.unloadAll());
 }
 
 if (hasSingleInstanceLock) {
