@@ -292,3 +292,68 @@ test('Orchestrator contracts: selectionMask, gradient colors, clone snapshot, se
     assert.match(src, /chosen\.doc/);
     assert.match(src, /out\.outputPath/);
 });
+
+test('Background removal defaults to birefnet-lite with rmbg-2.0 selectable; buildMagickEnv preserves Path casing', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const os = require('node:os');
+    const { AiBridge, DEFAULT_BG_REMOVE_MODEL } = require('../src/editor/ai-bridge');
+    const { buildMagickEnv, findGhostscriptBinDir } = require('../src/editor/formats/imagemagick');
+
+    assert.equal(DEFAULT_BG_REMOVE_MODEL, 'birefnet-lite');
+
+    // Mock vision service capturing POST /run bodies and returning a minimal SSE done event
+    const postedBodies = [];
+    const tmpOut = path.join(os.tmpdir(), `vp-bg-test-${Date.now()}.png`);
+    const onePxPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+    );
+    fs.writeFileSync(tmpOut, onePxPng);
+
+    const mockFetch = async (url, opts = {}) => {
+        const pathname = new URL(String(url)).pathname;
+        if (pathname === '/run' && opts.method === 'POST') {
+            postedBodies.push(JSON.parse(opts.body));
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        if (pathname.endsWith('/events')) {
+            const sse = `event: done\ndata: ${JSON.stringify({ outputs: { mask: tmpOut } })}\n\n`;
+            return {
+                ok: true,
+                body: (async function* () { yield sse; })(),
+            };
+        }
+        return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+    };
+
+    try {
+        const bridge = new AiBridge({
+            visionUrl: 'http://127.0.0.1:7717',
+            upscaleUrl: 'http://127.0.0.1:7711',
+            conductorUrl: 'http://127.0.0.1:7700',
+            fetchImpl: mockFetch,
+        });
+        const dataUrl = `data:image/png;base64,${onePxPng.toString('base64')}`;
+
+        // Default model must be birefnet-lite
+        await bridge.runOperation('background.remove', { imageDataUrl: dataUrl });
+        assert.equal(postedBodies[0].op, 'background.remove');
+        assert.equal(postedBodies[0].inputs.model, 'birefnet-lite');
+
+        // Explicit rmbg-2.0 override must be preserved
+        await bridge.runOperation('background.remove', { imageDataUrl: dataUrl, model: 'rmbg-2.0' });
+        assert.equal(postedBodies[1].inputs.model, 'rmbg-2.0');
+    } finally {
+        fs.rmSync(tmpOut, { force: true });
+    }
+
+    // buildMagickEnv must update existing Path key instead of emitting duplicate Path + PATH keys
+    const gsBin = findGhostscriptBinDir();
+    if (gsBin) {
+        const envWithLowerKey = buildMagickEnv({ Path: 'C:\\Windows\\System32' });
+        const pathKeys = Object.keys(envWithLowerKey).filter((k) => k.toLowerCase() === 'path');
+        assert.deepEqual(pathKeys, ['Path']);
+        assert.ok(envWithLowerKey.Path.startsWith(`${gsBin}${path.delimiter}`));
+    }
+});

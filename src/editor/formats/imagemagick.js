@@ -69,13 +69,19 @@ function findGhostscriptBinDir() {
     return null;
 }
 
-function buildMagickEnv() {
+function buildMagickEnv(baseEnv = process.env) {
     const gsBin = findGhostscriptBinDir();
     if (!gsBin) return undefined;
-    return {
-        ...process.env,
-        PATH: `${gsBin}${path.delimiter}${process.env.PATH || ''}`,
-    };
+    const env = { ...baseEnv };
+    const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+    const currentPath = env[pathKey] || '';
+    const alreadyPresent = currentPath.split(path.delimiter).some(
+        (entry) => entry && entry.toLowerCase() === gsBin.toLowerCase()
+    );
+    env[pathKey] = alreadyPresent
+        ? currentPath
+        : (currentPath ? `${gsBin}${path.delimiter}${currentPath}` : gsBin);
+    return env;
 }
 
 async function runMagick(args, options = {}) {
@@ -797,6 +803,7 @@ module.exports = {
     RAW_EXTENSIONS,
     VECTOR_EXTENSIONS,
     findGhostscriptBinDir,
+    buildMagickEnv,
     runMagick,
     checkSidecarValidity,
     probeImageWithMagick,

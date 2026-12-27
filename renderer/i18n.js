@@ -156,6 +156,7 @@
         'Enhance details': 'Améliorer les détails', 'AI denoise': 'Débruitage IA', 'Restore faces': 'Restaurer les visages',
         'Depth bokeh': 'Bokeh de profondeur', 'Inpaint selection': 'Remplir la sélection',
         'Object prompt': 'Requête d’objet', 'Object prompt (SAM3)…': 'Requête d’objet (SAM3)…',
+        'BG model': 'Modèle fond', 'Background removal model': 'Modèle de suppression d’arrière-plan',
         'Select object': 'Sélectionner l’objet', Check: 'Vérifier',
         'Checking vision service…': 'Vérification du service de vision…',
         'Vision service online': 'Service de vision en ligne',
