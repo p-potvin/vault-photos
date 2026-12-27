@@ -373,12 +373,13 @@ test('AiBridge and photo-editor contracts match vision server.py fields, op IDs 
     assert.equal(DEFAULT_DETECT_MODEL, 'yolo11m-seg');
     assert.equal(DEFAULT_DEPTH_MODEL, 'depth-anything-v2-small');
 
-    // Static check on renderer/photo-editor.js op IDs
+    // Static check on renderer/photo-editor.js op IDs & progress handler
     const editorSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'photo-editor.js'), 'utf8');
     assert.match(editorSrc, /'enhance\.denoise'/);
     assert.match(editorSrc, /'face\.restore'/);
     assert.doesNotMatch(editorSrc, /'denoise\.image'/);
     assert.doesNotMatch(editorSrc, /'restore\.faces'/);
+    assert.match(editorSrc, /data\?\.pct/);
 
     // Static check on renderer/editor/tools/ai-tools.js aligned defaults & keys
     const aiToolsSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'editor', 'tools', 'ai-tools.js'), 'utf8');
@@ -388,6 +389,7 @@ test('AiBridge and photo-editor contracts match vision server.py fields, op IDs 
     assert.match(aiToolsSrc, /\bconf\s*:/);
     assert.match(aiToolsSrc, /\brefine_matte\s*:/);
     assert.match(aiToolsSrc, /\boutscale\s*:/);
+    assert.match(aiToolsSrc, /\btile_size\s*:/);
 
     const onePxPng = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -474,6 +476,30 @@ test('AiBridge and photo-editor contracts match vision server.py fields, op IDs 
         const depthRes = await bridge.runOperation('depth.estimate', { imageDataUrl: dataUrl });
         assert.equal(posted[5].inputs.model, 'depth-anything-v2-small');
         assert.ok(depthRes.depthDataUrl.startsWith('data:image/png;base64,'));
+
+        // 6. Primary 7717 server error is NOT masked by unreachable fallback 7711
+        const errBridge = new AiBridge({
+            visionUrl: 'http://127.0.0.1:7717',
+            upscaleUrl: 'http://127.0.0.1:7711',
+            conductorUrl: 'http://127.0.0.1:7700',
+            fetchImpl: async (url, opts = {}) => {
+                const u = new URL(String(url));
+                if (u.port === '7717' && u.pathname === '/run' && opts.method === 'POST') {
+                    return { ok: true, json: async () => ({ ok: true }) };
+                }
+                if (u.port === '7717' && u.pathname.endsWith('/events')) {
+                    const sse = `event: error\ndata: ${JSON.stringify({ message: 'OSError: broken data stream' })}\n\n`;
+                    return { ok: true, body: (async function* () { yield sse; })() };
+                }
+                const connErr = new TypeError('fetch failed');
+                connErr.cause = { code: 'ECONNREFUSED' };
+                throw connErr;
+            },
+        });
+        await assert.rejects(
+            () => errBridge.runOperation('background.remove', { imageDataUrl: dataUrl }),
+            /broken data stream/
+        );
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }

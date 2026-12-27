@@ -233,6 +233,7 @@
                 imageDataUrl,
                 sourcePath: opts.sourcePath || doc.sourcePath || null,
                 outscale: opts.outscale ?? opts.scale ?? 4,
+                tile_size: opts.tile_size ?? opts.tile,
                 model: opts.model || '',
             }, opts.onProgress);
 

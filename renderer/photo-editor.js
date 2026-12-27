@@ -802,9 +802,12 @@
         host.append(statusRow, progressWrap, promptRow, bgModelRow, sec);
         if (window.electronAPI?.onAiProgress) {
             window.electronAPI.onAiProgress(data => {
-                if (typeof data?.progress === 'number') {
+                const pct = typeof data?.pct === 'number'
+                    ? Math.min(100, Math.max(0, data.pct))
+                    : (typeof data?.progress === 'number' ? Math.min(1, Math.max(0, data.progress)) * 100 : null);
+                if (pct !== null) {
                     progressWrap.hidden = false;
-                    progressBar.style.width = `${Math.round(Math.min(1, Math.max(0, data.progress)) * 100)}%`;
+                    progressBar.style.width = `${Math.round(pct)}%`;
                 }
             });
         }

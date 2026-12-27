@@ -19,6 +19,16 @@ const DEFAULT_DEPTH_MODEL = 'depth-anything-v2-small';
 
 const SHARED_UPSCALE_OPS = new Set(['upscale.image', 'background.remove', 'face.restore']);
 
+function isConnectionError(err) {
+    if (!err) return false;
+    const code = err.code || err.cause?.code || '';
+    if (['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ECONNRESET', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)) {
+        return true;
+    }
+    const msg = String(err.message || '');
+    return err.name === 'AbortError' || /fetch failed|ECONNREFUSED|ENOTFOUND|is offline/i.test(msg);
+}
+
 function parseDataUrlPng(dataUrl) {
     const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(dataUrl || ''));
     if (!match) return null;
@@ -352,7 +362,9 @@ class AiBridge {
                     outputs = await this._runServiceJob(this.upscaleOrigin, op, fallbackInputs, jobDir, `${jobId}-up`, opts.onProgress);
                 } catch (upErr) {
                     if (upErr.cancelled) throw upErr;
-                    lastErr = upErr;
+                    if (!lastErr || isConnectionError(lastErr) || !isConnectionError(upErr)) {
+                        lastErr = upErr;
+                    }
                 }
             }
 
@@ -361,7 +373,9 @@ class AiBridge {
                 try {
                     outputs = await this._cliFallback(op, stagedImagePath, jobDir);
                 } catch (cliErr) {
-                    lastErr = cliErr;
+                    if (!lastErr || isConnectionError(lastErr)) {
+                        lastErr = cliErr;
+                    }
                 }
             }
 
