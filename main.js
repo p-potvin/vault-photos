@@ -431,6 +431,10 @@ if (hasSingleInstanceLock) {
             window.focus();
         }
     });
+    // Tests drive the real app on someone's desktop: its window opens off the screen and never takes the focus.
+    // Chromium must not take a window nobody sees for an idle one. VAULT_PHOTOS_TEST_SHOW=1 shows it.
+    const offScreen = !!process.env.VAULT_PHOTOS_TEST_USER_DATA && !process.env.VAULT_PHOTOS_TEST_SHOW;
+    if (offScreen) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
     app.whenReady().then(() => {
         registerIpc();
         // No Windows title bar and no menu bar (michael, Tue 15 Dec 2026): the photo gets the height. The native
@@ -438,13 +442,19 @@ if (hasSingleInstanceLock) {
         Menu.setApplicationMenu(null);
         const window = new BrowserWindow({
             width: 1440, height: 900, minWidth: 620, minHeight: 450,
+            // Not maximizable: some desktops maximize every new window, which would bring it back on the screen
+            ...(offScreen && { x: -20000, y: -20000, show: false, skipTaskbar: true, maximizable: false }),
             title: 'Vault Photos',
             backgroundColor: OVERLAY_COLORS.panel,
             titleBarStyle: 'hidden',
             titleBarOverlay: { color: OVERLAY_COLORS.panel, symbolColor: OVERLAY_SYMBOLS, height: TITLE_BAR_HEIGHT - 1 },
             icon: path.join(__dirname, 'assets', 'icon.ico'),
-            webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+            webPreferences: {
+                preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+                backgroundThrottling: !offScreen,
+            },
         });
+        if (offScreen) window.showInactive();
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         window.webContents.on('will-navigate', event => event.preventDefault());
         // The editor holds unsaved edits: its beforeunload handler keeps the window open, and the editor's own
