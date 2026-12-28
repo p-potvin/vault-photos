@@ -32,7 +32,7 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 }
 .app-rail > *, .editor-rail > * { -webkit-app-region: no-drag; }
 .app-rail > .app-rail__drag, .editor-rail > .app-rail__drag { -webkit-app-region: drag; }
-.app-rail__brand { flex: none; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--vwnr-accent-text); font: 700 16px var(--vwnr-font-ui); -webkit-app-region: drag; }
+.app-rail__brand { flex: none; width: 28px; height: 28px; margin: 2px auto; user-select: none; -webkit-app-region: drag; }
 .rail-btn, .editor-rail .photo-tool {
   position: relative; isolation: isolate; flex: none; width: 32px; height: 30px; padding: 0; border: 0; background: transparent;
   display: flex; align-items: center; justify-content: center; color: var(--vwnr-muted); transition: color var(--vwnr-fast) var(--vwnr-ease);

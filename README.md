@@ -1,3 +1,5 @@
+<img src="assets/icon-512.png" alt="" width="96">
+
 # Vault Photos
 
 Windows Electron photo library and editor, migrated from Vault Explorer's Photos section.

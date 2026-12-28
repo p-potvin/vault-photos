@@ -203,5 +203,7 @@ test('the installer names an icon that the repository has', () => {
     const root = path.join(__dirname, '..');
     const { build } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.ok(fs.existsSync(path.join(root, build.win.icon)), build.win.icon);
-    assert.doesNotMatch(build.win.icon, /^public\//, 'public/ is not in the repository');
+    assert.ok(build.files.includes(build.win.icon), 'the window uses it too');
+    const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    for (const [, src] of page.matchAll(/(?:src|href)="(assets\/[^"]+)"/g)) assert.ok(build.files.includes(src), `${src} is packaged`);
 });

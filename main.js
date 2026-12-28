@@ -442,7 +442,7 @@ if (hasSingleInstanceLock) {
             backgroundColor: OVERLAY_COLORS.panel,
             titleBarStyle: 'hidden',
             titleBarOverlay: { color: OVERLAY_COLORS.panel, symbolColor: OVERLAY_SYMBOLS, height: TITLE_BAR_HEIGHT - 1 },
-            icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
+            icon: path.join(__dirname, 'assets', 'icon.ico'),
             webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
         });
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
