@@ -12,7 +12,11 @@ function createEditorClipboard({ clipboard = null, nativeImage = null } = {}) {
         let held = null;
         clipboard = { writeImage: image => { held = image; }, readImage: () => held || nativeImage.createEmpty() };
     }
-    const fingerprint = image => createHash('sha256').update(image.toBitmap()).digest('hex');
+    // With the size: a 1x4 and a 2x2 picture can have the same bytes
+    const fingerprint = image => {
+        const { width, height } = image.getSize();
+        return createHash('sha256').update(`${width}x${height}:`).update(image.toBitmap()).digest('hex');
+    };
     let written = null;
 
     return {

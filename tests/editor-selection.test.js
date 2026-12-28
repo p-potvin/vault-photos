@@ -134,13 +134,15 @@ test('history shares what a step leaves alone, keeps to its budget, and selectio
 });
 
 test('the clipboard bridge knows its own picture from one copied elsewhere', () => {
-    const image = bytes => ({ isEmpty: () => !bytes.length, toBitmap: () => bytes, toPNG: () => bytes });
-    const nativeImage = { createFromBuffer: image, createEmpty: () => image(Buffer.alloc(0)) };
+    const image = (bytes, width = bytes.length, height = 1) => ({ isEmpty: () => !bytes.length, getSize: () => ({ width, height }), toBitmap: () => bytes, toPNG: () => bytes });
+    const nativeImage = { createFromBuffer: bytes => image(bytes), createEmpty: () => image(Buffer.alloc(0)) };
     let held = nativeImage.createEmpty();
     const bridge = createEditorClipboard({ clipboard: { writeImage: i => { held = i; }, readImage: () => held }, nativeImage });
     assert.equal(bridge.read(), null);
     bridge.write(new Uint8Array([1, 2, 3]));
     assert.deepEqual(bridge.read(), { own: true });
+    held = image(Buffer.from([1, 2, 3]), 1, 3);
+    assert.equal(bridge.read().own, false, 'same bytes, another shape');
     held = image(Buffer.from([9]));
     assert.deepEqual(bridge.read(), { own: false, png: Buffer.from([9]) });
 });
