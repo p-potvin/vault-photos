@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     editorExportFile: payload => ipcRenderer.invoke('editor:export-file', payload),
     editorLoadLutDialog: () => ipcRenderer.invoke('editor:load-lut-dialog'),
     editorColorProfile: (action, payload) => ipcRenderer.invoke('editor:color-profile', action, payload),
+    editorClipboardWrite: png => ipcRenderer.invoke('editor:clipboard-write', png),
+    editorClipboardRead: () => ipcRenderer.invoke('editor:clipboard-read'),
     aiStatus: () => ipcRenderer.invoke('ai:status'),
     aiModels: () => ipcRenderer.invoke('ai:models'),
     aiRun: payload => ipcRenderer.invoke('ai:run', payload),

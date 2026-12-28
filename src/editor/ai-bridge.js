@@ -120,7 +120,7 @@ class AiBridge {
         this.conductorOrigin = gatewayUrl(opts.conductorUrl || process.env.VW_CONDUCTOR_URL || DEFAULT_CONDUCTOR_URL);
         this.fetch = opts.fetchImpl || globalThis.fetch;
         this.stagingRoot = opts.stagingRoot || path.join(os.tmpdir(), 'vault-photos-ai');
-        this.activeJobs = new Map(); // jobId -> serviceOrigin
+        this.activeJobs = new Map(); // job id the editor knows -> { origin, jobId }
         this.embeddingCache = new Map(); // sha256 -> embedding_id / session
         this.resultCache = new Map(); // key -> response
         this.maxCacheEntries = 16;
@@ -205,7 +205,8 @@ class AiBridge {
         return catalog;
     }
 
-    async _runServiceJob(origin, op, serviceInputs, workdir, jobId, onProgress) {
+    /** `publicId` is the id the editor knows the job by, when a fallback runs it under another one. */
+    async _runServiceJob(origin, op, serviceInputs, workdir, jobId, onProgress, publicId = jobId) {
         await this._jsonFetch(origin, '/run', {
             method: 'POST',
             timeoutMs: 15000,
@@ -216,7 +217,7 @@ class AiBridge {
                 workdir,
             },
         });
-        this.activeJobs.set(jobId, origin);
+        this.activeJobs.set(publicId, { origin, jobId });
         try {
             const sseRes = await this.fetch(new URL(`/jobs/${encodeURIComponent(jobId)}/events`, origin), {
                 headers: { accept: 'text/event-stream' },
@@ -226,10 +227,10 @@ class AiBridge {
                 throw new Error(`SSE stream failed with HTTP ${sseRes.status}`);
             }
             return await consumeSseJobStream(sseRes, {
-                onProgress: p => onProgress?.({ jobId, op, ...p }),
+                onProgress: p => onProgress?.({ jobId: publicId, op, ...p }),
             });
         } finally {
-            this.activeJobs.delete(jobId);
+            this.activeJobs.delete(publicId);
         }
     }
 
@@ -270,6 +271,8 @@ class AiBridge {
     async runOperation(op, rawInputs = {}, opts = {}) {
         if (!op || typeof op !== 'string') throw new Error('Operation ID is required');
         const jobId = rawInputs.jobId || `vp-${randomUUID()}`;
+        // It names a folder that is deleted afterwards
+        if (!/^[\w-]{1,80}$/.test(jobId)) throw new Error('Invalid job ID');
         const jobDir = path.join(this.stagingRoot, jobId);
         await fs.mkdir(jobDir, { recursive: true });
 
@@ -323,6 +326,8 @@ class AiBridge {
             if (serviceInputs.session_id === undefined && rawInputs.embedding_id !== undefined && rawInputs.embedding_id !== '') {
                 serviceInputs.session_id = rawInputs.embedding_id;
             }
+            // The service passes inputs straight to the model's function, which refuses names it does not know
+            if (op !== 'face.restore') delete serviceInputs.fidelity;
             if (op === 'background.remove' && !serviceInputs.model) {
                 serviceInputs.model = DEFAULT_BG_REMOVE_MODEL;
             } else if (op === 'detect.objects' && !serviceInputs.model) {
@@ -343,6 +348,7 @@ class AiBridge {
             }
 
             let outputs = null;
+            let engine = 'vision';
             let lastErr = null;
 
             // 1. Primary: Vision service (7717)
@@ -359,7 +365,8 @@ class AiBridge {
                 if (op === 'upscale.image' && serviceInputs.model) fallbackInputs.model = serviceInputs.model;
                 if (op === 'face.restore' && serviceInputs.strength !== undefined) fallbackInputs.strength = serviceInputs.strength;
                 try {
-                    outputs = await this._runServiceJob(this.upscaleOrigin, op, fallbackInputs, jobDir, `${jobId}-up`, opts.onProgress);
+                    outputs = await this._runServiceJob(this.upscaleOrigin, op, fallbackInputs, jobDir, `${jobId}-up`, opts.onProgress, jobId);
+                    engine = 'upscale';
                 } catch (upErr) {
                     if (upErr.cancelled) throw upErr;
                     if (!lastErr || isConnectionError(lastErr) || !isConnectionError(upErr)) {
@@ -368,14 +375,14 @@ class AiBridge {
                 }
             }
 
-            // 3. Local CLI fallback for upscale / denoise / detail when services are offline
-            if (!outputs && stagedImagePath && ['upscale.image', 'enhance.denoise', 'enhance.detail'].includes(op)) {
+            // 3. Local CLI fallback for upscale / denoise / detail when services are offline. An error the service
+            //    itself reports is shown, not papered over with a simple filter.
+            if (!outputs && stagedImagePath && isConnectionError(lastErr) && ['upscale.image', 'enhance.denoise', 'enhance.detail'].includes(op)) {
                 try {
                     outputs = await this._cliFallback(op, stagedImagePath, jobDir);
+                    engine = 'local';
                 } catch (cliErr) {
-                    if (!lastErr || isConnectionError(lastErr)) {
-                        lastErr = cliErr;
-                    }
+                    lastErr = cliErr;
                 }
             }
 
@@ -389,7 +396,7 @@ class AiBridge {
             }
 
             // Convert output file artifacts into inline data URLs before cleaning up jobDir
-            const response = { ok: true, jobId, ...outputs };
+            const response = { ok: true, jobId, engine, ...outputs };
             if (sessionId && !response.session_id) {
                 response.session_id = sessionId;
             }
@@ -406,7 +413,8 @@ class AiBridge {
                 response.depthDataUrl = await fileToDataUrl(depthOut);
             }
 
-            if (cacheKey) {
+            // A stand-in result is not kept: the service may be back next time
+            if (cacheKey && engine !== 'local') {
                 if (this.resultCache.size >= this.maxCacheEntries) {
                     const oldest = this.resultCache.keys().next().value;
                     this.resultCache.delete(oldest);
@@ -421,10 +429,10 @@ class AiBridge {
     }
 
     async cancelJob(jobId) {
-        const origin = this.activeJobs.get(jobId);
-        if (!origin) return { ok: false };
+        const job = this.activeJobs.get(jobId);
+        if (!job) return { ok: false };
         try {
-            return await this._jsonFetch(origin, `/jobs/${encodeURIComponent(jobId)}/cancel`, {
+            return await this._jsonFetch(job.origin, `/jobs/${encodeURIComponent(job.jobId)}/cancel`, {
                 method: 'POST',
                 timeoutMs: 3000,
             });

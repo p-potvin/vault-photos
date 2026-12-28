@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, ipcMain, dialog, nativeImage, shell } = require('electron');
+const { createEditorClipboard } = require('./src/editor/system-clipboard');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -328,6 +329,13 @@ function registerIpc() {
 
     // ── Editor Multi-Format Import/Export, Color Profile & AI Vision Bridge ─
     const aiBridge = new AiBridge();
+    const editorClipboard = createEditorClipboard({
+        // Tests run on the operator's desktop: they get a clipboard of their own
+        clipboard: process.env.VAULT_PHOTOS_TEST_USER_DATA ? null : clipboard,
+        nativeImage,
+    });
+    ipcMain.handle('editor:clipboard-write', (_event, png) => editorClipboard.write(png));
+    ipcMain.handle('editor:clipboard-read', () => editorClipboard.read());
     ipcMain.handle('editor:formats', () => (editorFormats ? editorFormats.listSupportedFormats() : []));
     ipcMain.handle('editor:open-dialog', async (_event, opts = {}) => {
         const filters = editorFormats
@@ -434,7 +442,7 @@ if (hasSingleInstanceLock) {
             backgroundColor: OVERLAY_COLORS.panel,
             titleBarStyle: 'hidden',
             titleBarOverlay: { color: OVERLAY_COLORS.panel, symbolColor: OVERLAY_SYMBOLS, height: TITLE_BAR_HEIGHT - 1 },
-            icon: path.join(__dirname, 'vaultwares-themes', 'assets', 'icons', 'vaultwares-favicon-gold-filled-256.ico'),
+            icon: path.join(__dirname, 'assets', 'icon.ico'),
             webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
         });
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

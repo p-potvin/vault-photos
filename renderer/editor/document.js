@@ -21,6 +21,8 @@
         rasterizeTextLayerInPlace,
         rasterizeShapeLayerInPlace,
         cloneLayer,
+        cloneParams,
+        reserveLayerId,
         rasterizeLayer,
         compositeStack,
     } = Layers;
@@ -240,6 +242,21 @@
         return { ox, oy };
     }
 
+    /** Adjustment and group masks cover the canvas, not a layer: move them when the canvas is cropped or resized. */
+    function reframeCanvasMask(layer, ox, oy, newW, newH) {
+        const mask = layer.mask;
+        if (!mask || (layer.type !== 'adjustment' && layer.type !== 'group')) return;
+        const data = new Uint8Array(newW * newH);
+        for (let y = Math.max(0, -oy); y < mask.height && y + oy < newH; y++) {
+            for (let x = Math.max(0, -ox); x < mask.width && x + ox < newW; x++) {
+                data[(y + oy) * newW + x + ox] = mask.data[y * mask.width + x];
+            }
+        }
+        mask.data = data;
+        mask.width = newW;
+        mask.height = newH;
+    }
+
     // ── EditorDocument Class ────────────────────────────────────────────────
     class EditorDocument {
         constructor(opts = {}) {
@@ -305,7 +322,9 @@
             });
         }
 
-        clone() {
+        /** Independent copy. With `previous` (the last undo snapshot), arrays that did not change are shared with it. */
+        clone(previous = null) {
+            const before = previous && previous.layers ? new Map(previous.layers.map(l => [l.id, l])) : new Map();
             const copy = new EditorDocument({
                 width: this.width,
                 height: this.height,
@@ -314,10 +333,9 @@
                 background: this.background,
                 name: this.name,
                 sourcePath: this.sourcePath,
-                layers: this.layers.map(l => cloneLayer(l)),
                 activeLayerId: this.activeLayerId,
                 editingMask: this.editingMask,
-                liveAdjustments: JSON.parse(JSON.stringify(this.liveAdjustments)),
+                liveAdjustments: cloneParams(this.liveAdjustments, previous?.liveAdjustments),
                 showRulers: this.showRulers,
                 showGrid: this.showGrid,
                 gridSize: this.gridSize,
@@ -329,9 +347,7 @@
                 splitCompare: this.splitCompare,
                 createInitialLayer: false,
             });
-            if (this.liveAdjustments.lut) copy.liveAdjustments.lut = this.liveAdjustments.lut;
-            if (this.liveAdjustments.liquifyMesh) copy.liveAdjustments.liquifyMesh = new Float32Array(this.liveAdjustments.liquifyMesh);
-            if (this.liveAdjustments.depthMap) copy.liveAdjustments.depthMap = new Uint8Array(this.liveAdjustments.depthMap);
+            copy.layers = this.layers.map(l => cloneLayer(l, false, before.get(l.id)));
             return copy;
         }
 
@@ -458,7 +474,7 @@
                 opts.beforeOnly ? null : applyAdjustmentsFn,
                 this.background
             );
-            if (opts.beforeOnly) return rawComposite;
+            if (opts.beforeOnly || opts.skipLive) return rawComposite;
             if (applyAdjustmentsFn && !Layers.isNeutralAdjustments(this.liveAdjustments)) {
                 return applyAdjustmentsFn(rawComposite, this.width, this.height, this.liveAdjustments);
             }
@@ -530,21 +546,7 @@
                         layer.x = (layer.x || 0) + ox;
                         layer.y = (layer.y || 0) + oy;
                     }
-                    if (layer.type === 'adjustment' && layer.mask) {
-                        const nextMask = new Uint8Array(newW * newH);
-                        for (let y = 0; y < layer.mask.height; y++) {
-                            const dy = y + oy;
-                            if (dy < 0 || dy >= newH) continue;
-                            for (let x = 0; x < layer.mask.width; x++) {
-                                const dx = x + ox;
-                                if (dx < 0 || dx >= newW) continue;
-                                nextMask[dy * newW + dx] = layer.mask.data[y * layer.mask.width + x];
-                            }
-                        }
-                        layer.mask.data = nextMask;
-                        layer.mask.width = newW;
-                        layer.mask.height = newH;
-                    }
+                    reframeCanvasMask(layer, ox, oy, newW, newH);
                 }
             };
             shiftLayers(this.layers);
@@ -566,6 +568,7 @@
                         layer.x = (layer.x || 0) - x;
                         layer.y = (layer.y || 0) - y;
                     }
+                    reframeCanvasMask(layer, -x, -y, w, h);
                 }
             };
             shiftLayers(this.layers);
@@ -779,6 +782,7 @@
                 return 'srgb';
             };
             const decodeLayer = l => {
+                reserveLayerId(l.id);
                 const type = l.type || (l.children ? 'group' : l.textMeta || l.text ? 'text' : 'raster');
                 const x = Math.round(l.x ?? l.left ?? l.offsetX ?? 0);
                 const y = Math.round(l.y ?? l.top ?? l.offsetY ?? 0);

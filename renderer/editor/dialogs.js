@@ -82,6 +82,29 @@
     }
 
     /**
+     * A short form: `fields` are `{ key, label, type, value, min, max, step }`; resolves to `{ [key]: value }`,
+     * or null when cancelled.
+     */
+    function showFieldsDialog(title, fields) {
+        return openModalSheet(title, body => {
+            const inputs = fields.map(field => {
+                const input = document.createElement('input');
+                input.type = field.type;
+                for (const name of ['min', 'max', 'step']) if (field[name] !== undefined) input[name] = String(field[name]);
+                input.value = String(field.value);
+                input.required = true;
+                body.appendChild(makeField(field.label, input));
+                return input;
+            });
+            inputs[0].autofocus = true;
+            inputs[0].select();
+            return () => Object.fromEntries(fields.map((field, i) => [
+                field.key, field.type === 'number' ? Number(inputs[i].value) : inputs[i].value,
+            ]));
+        });
+    }
+
+    /**
      * 1. New Blank / Preset Canvas Dialog
      */
     function showNewCanvasDialog() {
@@ -371,6 +394,7 @@
     }
 
     return {
+        showFieldsDialog,
         showNewCanvasDialog,
         showResizeImageDialog,
         showResizeCanvasDialog,

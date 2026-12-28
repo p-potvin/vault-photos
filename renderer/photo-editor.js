@@ -30,6 +30,9 @@
         PaintRetouch,
         TransformAnnotate,
         AiTools,
+        Clipboard,
+        Commands,
+        Menu,
         Dialogs,
     } = VE;
 
@@ -65,7 +68,11 @@
     let showGrid = false;
     let showRulers = false;
 
-    const history = new HistoryMod.EditorHistory(HISTORY_MAX, d => (d ? d.clone() : null));
+    // An undo step holds the document and the selection; what a step did not change is shared with the one before
+    const history = new HistoryMod.EditorHistory(HISTORY_MAX, (state, previous) => ({
+        doc: state.doc.clone(previous?.doc),
+        selection: state.selection.clone(previous?.selection),
+    }));
     const renderEngine = new WebGLEngine.EditorRenderEngine();
     const aiController = new AiTools.AiToolsController(window.electronAPI);
     const aiEnhanceCache = new Map();
@@ -75,13 +82,22 @@
     let antsFrame = 0;
     let antsPhase = 0;
     let editingMask = false;
+    let quickMask = false;
+    let quickMaskLayer = null;  // { revision, canvas }: the red overlay, rebuilt when the selection changes
+    let docSession = 0;         // changes when another document is opened, so late AI results are not applied to it
+    let aiBusy = false;
 
     // Active sub-tool modes
     let selectMode = 'rect'; // rect | ellipse | lasso | wand | smart | brush
     let selectBoolean = 'replace'; // replace | add | subtract | intersect
     let selectTolerance = 28;
     let selectContiguous = true;
-    let lassoPoints = [];
+    let selectFeather = 0;
+    let selectDrag = null;      // the marquee, lasso, selection-brush or outline drag under way
+    let moveDrag = null;        // the layer or pixel move under way
+    let lastMove = null;        // the finished move that the next one may continue
+    let overViewport = false;
+    let spaceHeld = false;
 
     let retouchMode = 'eraser'; // eraser | heal | clone | dodge | burn | sponge | smudge | redeye | gradient
     let cloneSource = null;
@@ -96,7 +112,6 @@
     let dragging = false;
     let dragStart = null;
     let dragCur = null;
-    let strokePoints = [];
     let lastDrawnPt = null;
 
     // Curves widget state
@@ -125,8 +140,9 @@
     };
 
     const TOOL_INFO = {
-        move: { name: 'Move', hint: 'Drag to move around the photo. Scroll to zoom.' },
-        select: { name: 'Select', hint: 'Drag to select an area, or click with Wand / Smart Select.' },
+        move: { name: 'Hand', hint: 'Drag to move around the photo. Scroll to zoom.' },
+        'move-layer': { name: 'Move', hint: 'Drag to move the layer or the selected pixels. Alt copies them, arrow keys nudge.' },
+        select: { name: 'Select', hint: 'Shift adds, Alt subtracts, both intersect. Drag inside a selection to move it.' },
         crop: { name: 'Crop', hint: 'Drag over the photo to choose the area to keep.' },
         adjust: { name: 'Adjust', hint: '' },
         effects: { name: 'Effects', hint: 'Blur, sharpen, denoise, warp and stylize.' },
@@ -190,26 +206,106 @@
             const imgData = new ImageData(new Uint8ClampedArray(originalBasePixels), c.width, c.height);
             context.putImageData(imgData, 0, 0);
         } else {
-            renderEngine.renderDocumentToCanvas(doc, c);
+            renderEngine.renderDocumentToCanvas(doc, c, { gamutProofSpace: doc.gamutWarning ? doc.softProofSpace : null });
         }
 
-        syncOverlaySize();
         renderOverlay();
         scheduleSideUiUpdate();
     }
 
-    function syncOverlaySize() {
+    let renderFrame = 0;
+    /** Render at most once per frame, for changes that follow the pointer. */
+    function requestRender() {
+        if (renderFrame) return;
+        renderFrame = requestAnimationFrame(() => {
+            renderFrame = 0;
+            applyMoveDrag();
+            renderCanvas();
+        });
+    }
+
+    const adjust = (pixels, w, h, params) => renderEngine.applyAdjustments(pixels, w, h, params);
+
+    /** The document's pixels without on-screen aids; `live: false` leaves the Adjust and Effects panels out. */
+    function compositePixels({ live = true } = {}) {
+        return doc.composite(adjust, { skipLive: !live });
+    }
+
+    /** What the canvas shows, for the tools that look at colours. */
+    function visiblePixels() {
         const c = getCanvas();
+        if (compareActive || doc.gamutWarning || c.width !== doc.width || c.height !== doc.height) return compositePixels();
+        return getCtx().getImageData(0, 0, c.width, c.height).data;
+    }
+
+    /** The finished picture as a PNG: never the "before" view or the gamut warning. */
+    function outputDataUrl() {
+        const out = document.createElement('canvas');
+        renderEngine.renderDocumentToCanvas(doc, out);
+        return out.toDataURL('image/png');
+    }
+
+    /** The overlay covers the viewport, not the photo, so its size does not grow with the zoom. */
+    function syncOverlaySize() {
         const ov = getOverlay();
-        if (!c || !ov) return;
-        const rect = c.getBoundingClientRect();
-        const parentRect = c.parentElement ? c.parentElement.getBoundingClientRect() : rect;
-        ov.style.left = `${rect.left - parentRect.left}px`;
-        ov.style.top = `${rect.top - parentRect.top}px`;
-        ov.style.width = `${rect.width}px`;
-        ov.style.height = `${rect.height}px`;
-        ov.width = Math.max(1, Math.round(rect.width));
-        ov.height = Math.max(1, Math.round(rect.height));
+        const scale = window.devicePixelRatio || 1;
+        const width = Math.max(1, Math.round(ov.clientWidth * scale));
+        const height = Math.max(1, Math.round(ov.clientHeight * scale));
+        if (ov.width !== width) ov.width = width;
+        if (ov.height !== height) ov.height = height;
+    }
+
+    function drawQuickMask(octx) {
+        if (quickMaskLayer?.revision !== selection.revision) {
+            const canvas = document.createElement('canvas');
+            canvas.width = doc.width;
+            canvas.height = doc.height;
+            canvas.getContext('2d').putImageData(new ImageData(selection.buildQuickMaskOverlay(), doc.width, doc.height), 0, 0);
+            quickMaskLayer = { revision: selection.revision, canvas };
+        }
+        octx.drawImage(quickMaskLayer.canvas, 0, 0);
+    }
+
+    /** The marquee between the two points of a drag; Shift keeps it square, Alt draws it from its centre. */
+    function marqueeBox({ start: from0, cur, square, centred }) {
+        const start = { x: Math.round(from0.x), y: Math.round(from0.y) };  // its edges lie on whole pixels
+        let dx = Math.round(cur.x) - start.x, dy = Math.round(cur.y) - start.y;
+        if (square) {
+            const side = Math.max(Math.abs(dx), Math.abs(dy));
+            dx = Math.sign(dx || 1) * side;
+            dy = Math.sign(dy || 1) * side;
+        }
+        const from = centred ? { x: start.x - dx, y: start.y - dy } : start;
+        return { x0: from.x, y0: from.y, x1: start.x + dx, y1: start.y + dy };
+    }
+
+    function drawSelectDrag(octx, px) {
+        const { kind, points } = selectDrag;
+        if (kind === 'outline') return;
+        const path = new Path2D();
+        if (kind === 'marquee') {
+            const { x0, y0, x1, y1 } = marqueeBox(selectDrag);
+            if (selectMode === 'ellipse') {
+                path.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, 0, Math.PI * 2);
+            } else path.rect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+        } else {
+            path.moveTo(points[0].x, points[0].y);
+            for (const p of points) path.lineTo(p.x, p.y);
+        }
+        if (kind === 'brush') {
+            octx.globalAlpha = 0.4;
+            octx.lineCap = octx.lineJoin = 'round';
+            octx.lineWidth = brushSize * 2;
+            octx.strokeStyle = selectDrag.mode === 'subtract' ? '#dc2626' : '#2f80ed';
+            octx.stroke(path);
+            return;
+        }
+        octx.lineWidth = 1.5 * px;
+        octx.strokeStyle = '#111318';
+        octx.stroke(path);
+        octx.setLineDash([4 * px, 4 * px]);
+        octx.strokeStyle = '#ffffff';
+        octx.stroke(path);
     }
 
     function renderOverlay() {
@@ -217,13 +313,18 @@
         const octx = getOverlayCtx();
         const c = getCanvas();
         if (!ov || !octx || !c || !doc) return;
+        syncOverlaySize();
+        octx.setTransform(1, 0, 0, 1, 0, 0);
         octx.clearRect(0, 0, ov.width, ov.height);
 
-        const scaleX = ov.width / Math.max(1, doc.width);
-        const scaleY = ov.height / Math.max(1, doc.height);
-
+        const photo = c.getBoundingClientRect();
+        const view = ov.getBoundingClientRect();
+        const scale = window.devicePixelRatio || 1;
+        octx.setTransform(
+            (photo.width / doc.width) * scale, 0, 0, (photo.height / doc.height) * scale,
+            (photo.left - view.left) * scale, (photo.top - view.top) * scale);
+        const px = 1 / Math.max(1e-4, zoom);
         octx.save();
-        octx.scale(scaleX, scaleY);
 
         if (showGrid || showRulers) {
             doc.showGrid = showGrid;
@@ -234,60 +335,60 @@
             TransformAnnotate.drawRulersGridGuides(octx, doc, zoom);
         }
 
-        if (selection && selection.hasSelection()) {
+        if (selection && quickMask) {
+            drawQuickMask(octx);
+        } else if (selection && selection.hasSelection()) {
+            const shift = selectDrag?.kind === 'outline' ? selectDrag : moveDrag?.session?.clip ? moveDrag : null;
+            octx.save();
+            if (shift) octx.translate(shift.dx || 0, shift.dy || 0);
             selection.drawMarchingAnts(octx, zoom, antsPhase);
+            octx.restore();
         }
 
-        if (currentTool === 'crop' && dragStart && dragCur) {
+        if (selectDrag) {
+            octx.save();
+            drawSelectDrag(octx, px);
+            octx.restore();
+        } else if (currentTool === 'crop' && dragStart && dragCur) {
             const x = Math.min(dragStart.x, dragCur.x);
             const y = Math.min(dragStart.y, dragCur.y);
             const w = Math.abs(dragCur.x - dragStart.x);
             const h = Math.abs(dragCur.y - dragStart.y);
             TransformAnnotate.drawCropOverlay(octx, doc.width, doc.height, { x, y, w, h }, 'thirds', zoom);
-        } else if (currentTool === 'select' && dragging && dragStart && dragCur) {
-            octx.strokeStyle = '#ffffff';
-            octx.lineWidth = Math.max(1, 1.5 / Math.max(0.1, zoom));
-            octx.setLineDash([4 / Math.max(0.1, zoom), 4 / Math.max(0.1, zoom)]);
-            const x = Math.min(dragStart.x, dragCur.x);
-            const y = Math.min(dragStart.y, dragCur.y);
-            const w = Math.abs(dragCur.x - dragStart.x);
-            const h = Math.abs(dragCur.y - dragStart.y);
-            if (selectMode === 'ellipse') {
-                octx.beginPath();
-                octx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-                octx.stroke();
-            } else if (selectMode === 'lasso' && lassoPoints.length > 1) {
-                octx.beginPath();
-                octx.moveTo(lassoPoints[0].x, lassoPoints[0].y);
-                for (let i = 1; i < lassoPoints.length; i++) octx.lineTo(lassoPoints[i].x, lassoPoints[i].y);
-                octx.stroke();
-            } else {
-                octx.strokeRect(x, y, w, h);
-            }
         } else if (currentTool === 'markup' && dragging && dragStart && dragCur) {
             drawArrow(octx, dragStart, dragCur, brushColor, Math.max(3, brushSize));
+        } else if (currentTool === 'retouch' && retouchMode === 'gradient' && dragging && dragCur) {
+            octx.lineWidth = 2 * px;
+            octx.strokeStyle = brushColor;
+            octx.beginPath();
+            octx.moveTo(dragStart.x, dragStart.y);
+            octx.lineTo(dragCur.x, dragCur.y);
+            octx.stroke();
         }
 
         octx.restore();
         updateAntsLoop();
     }
 
+    const ANTS_INTERVAL = 80;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     function updateAntsLoop() {
-        const active = selection && selection.hasSelection() && editorOpen();
-        if (active && !antsFrame) {
-            const tick = () => {
-                if (!selection || !selection.hasSelection() || !editorOpen()) {
-                    antsFrame = 0;
-                    return;
-                }
-                antsPhase = (antsPhase + 0.35) % 16;
-                renderOverlay();
-                antsFrame = requestAnimationFrame(tick);
-            };
-            antsFrame = requestAnimationFrame(tick);
-        } else if (!active && antsFrame) {
+        const moving = () => selection && !quickMask && selection.hasSelection() && editorOpen() && !reducedMotion.matches;
+        if (!moving()) {
             cancelAnimationFrame(antsFrame);
             antsFrame = 0;
+        } else if (!antsFrame) {
+            let last = performance.now();
+            const tick = now => {
+                antsFrame = 0;
+                if (!moving()) return;
+                antsFrame = requestAnimationFrame(tick);
+                if (now - last < ANTS_INTERVAL) return;
+                last = now;
+                antsPhase = (antsPhase + 1) % 8;
+                renderOverlay();
+            };
+            antsFrame = requestAnimationFrame(tick);
         }
     }
 
@@ -324,19 +425,15 @@
     }
 
     // ── History Helpers ─────────────────────────────────────────────────────
-    function pushHistory(label = 'Edit') {
+    function pushHistory(label = 'Edit', opts = {}) {
         if (!doc) return;
-        history.push(doc, label);
+        history.push({ doc, selection: ensureSelection() }, label, opts);
         syncHistoryUi();
     }
 
     function dropLastHistory() {
         const restored = history.dropLast();
-        if (restored) {
-            doc = restored;
-            renderCanvas();
-        }
-        syncHistoryUi();
+        if (restored) restoreState(restored);
     }
 
     function resetHistory(initialLabel = 'Open') {
@@ -347,10 +444,13 @@
     const isDirty = () => history.isDirty();
     window.photoEditorDirty = () => editorOpen() && isDirty();
 
-    function restoreDoc(nextDoc) {
-        if (!nextDoc) return;
+    function restoreState(state) {
+        if (!state) return;
         const sizeBefore = doc ? { w: doc.width, h: doc.height } : { w: 0, h: 0 };
-        doc = nextDoc;
+        doc = state.doc;
+        selection = state.selection;
+        lastMove = null;
+        if (!doc.getActiveLayer()?.mask) editingMask = false;
         syncInputsFromDoc();
         syncLayerPropsUi();
         dragStart = dragCur = null;
@@ -359,19 +459,49 @@
         syncHistoryUi();
     }
 
+    const gestureActive = () => dragging || !!selectDrag || !!moveDrag;
+
     function undo() {
+        if (gestureActive()) return;
         if (!history.canUndo()) { if (window.showToast) window.showToast('Nothing to undo', 'info'); return; }
-        restoreDoc(history.undo(doc));
+        restoreState(history.undo({ doc, selection: ensureSelection() }));
     }
 
     function redo() {
+        if (gestureActive()) return;
         if (!history.canRedo()) { if (window.showToast) window.showToast('Nothing to redo', 'info'); return; }
-        restoreDoc(history.redo(doc));
+        restoreState(history.redo({ doc, selection: ensureSelection() }));
     }
 
     function goToStep(index) {
         if (!doc) return;
-        restoreDoc(history.goTo(index, doc));
+        restoreState(history.goTo(index, { doc, selection: ensureSelection() }));
+    }
+
+    /** Start working on another document, with a history of its own. */
+    function openDocument(nextDoc, original, label = 'Open') {
+        docSession++;
+        doc = nextDoc;
+        originalBasePixels = original;
+        originalBaseSize = { width: doc.width, height: doc.height };
+        selection = new SelMod.SelectionMask(doc.width, doc.height);
+        editingMask = false;
+        quickMask = false;
+        compareActive = false;
+        el('pe-act-compare')?.setAttribute('aria-pressed', 'false');
+        commands.forgetSelection();
+        resetHistory(label);
+        syncInputsFromDoc();
+        renderCanvas();
+        fitImageToScreen();
+    }
+
+    /** Crop the canvas; the selection keeps the part that is left. */
+    function cropDocument(x, y, w, h) {
+        doc.crop(x, y, w, h);
+        selection.reframe(x, y, doc.width, doc.height);
+        renderCanvas();
+        fitImageToScreen();
     }
 
     function renderHistoryList() {
@@ -439,7 +569,12 @@
             thumb.height = 40;
             thumb.setAttribute('aria-hidden', 'true');
             if (isActive) thumb.id = 'photo-editor-layer-thumb';
-            drawLayerThumb(thumb, layer, isActive ? c : null);
+            thumb.addEventListener('click', ev => {
+                if (!ev.ctrlKey && !ev.metaKey) return;
+                ev.stopPropagation();
+                commands.selectLayerPixels(layer);
+            });
+            drawLayerThumb(thumb, layer, doc.layers.length === 1 ? c : null);
 
             const name = document.createElement('span');
             name.className = 'editor-layer__name';
@@ -455,6 +590,7 @@
                 maskBadge.setAttribute('aria-label', 'Edit layer mask');
                 maskBadge.addEventListener('click', ev => {
                     ev.stopPropagation();
+                    if (ev.ctrlKey || ev.metaKey) { commands.selectLayerPixels(layer, true); return; }
                     doc.activeLayerId = layer.id;
                     editingMask = !editingMask;
                     renderLayerList();
@@ -466,7 +602,7 @@
                 const size = document.createElement('span');
                 size.className = 'editor-layer__size';
                 size.id = 'photo-editor-layer-size';
-                size.textContent = `${doc.width}×${doc.height}`;
+                size.textContent = `${layer.width || doc.width}×${layer.height || doc.height}`;
                 li.append(size);
             }
             return li;
@@ -489,7 +625,7 @@
             const off = document.createElement('canvas');
             off.width = layer.width;
             off.height = layer.height;
-            off.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(layer.pixels), layer.width, layer.height), 0, 0);
+            off.getContext('2d').putImageData(new ImageData(layer.pixels, layer.width, layer.height), 0, 0);
             const scale = Math.min(thumb.width / layer.width, thumb.height / layer.height);
             const w = layer.width * scale;
             const h = layer.height * scale;
@@ -706,20 +842,19 @@
 
         const progressWrap = document.createElement('div');
         progressWrap.className = 'pe-ai-progress';
+        progressWrap.id = 'pe-ai-progress';
         progressWrap.hidden = true;
         const progressBar = document.createElement('div');
         progressBar.className = 'pe-ai-progress__bar';
         progressBar.style.width = '0%';
         progressWrap.appendChild(progressBar);
-
-        const getCompositePixels = () => {
-            const c = getCanvas();
-            const context = getCtx();
-            if (c && context && c.width === doc.width && c.height === doc.height) {
-                return new Uint8ClampedArray(context.getImageData(0, 0, c.width, c.height).data);
-            }
-            return doc.composite(renderEngine.applyAdjustments.bind(renderEngine));
-        };
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.id = 'pe-ai-cancel';
+        cancelBtn.className = 'pe-chip-btn';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.hidden = true;
+        cancelBtn.addEventListener('click', () => aiController.cancelActiveJob());
 
         const bgModelRow = document.createElement('label');
         bgModelRow.className = 'pe-control-row';
@@ -733,43 +868,32 @@
         bgModelRow.appendChild(bgModelSelect);
 
         const actions = [
-            { label: 'Remove background', run: () => aiController.removeBackground(doc, getCompositePixels(), { model: bgModelSelect.value || 'birefnet-lite' }) },
-            { label: 'Smart upscale', run: () => aiController.upscaleDocument(doc, getCompositePixels(), { scale: 2 }) },
-            { label: 'Enhance details', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'enhance.detail', 'Enhance details', {}) },
-            { label: 'AI denoise', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'enhance.denoise', 'AI denoise', {}) },
-            { label: 'Restore faces', run: () => aiController.enhanceToLayer(doc, getCompositePixels(), 'face.restore', 'Restore faces', {}) },
-            { label: 'Depth bokeh', run: () => aiController.estimateDepthForBokeh(doc, getCompositePixels(), {}) },
-            { label: 'Inpaint selection', run: () => {
-                const sel = ensureSelection();
-                if (!sel || !sel.hasSelection()) throw new Error('Make a selection first');
-                return aiController.inpaintSelection(doc, getCompositePixels(), sel, {});
-            }},
+            ['Remove background', commit => aiController.removeBackground(doc, { model: bgModelSelect.value || 'birefnet-lite', commit })],
+            ['Smart upscale', async commit => {
+                await aiController.upscaleDocument(doc, compositePixels({ live: false }), { scale: 2, commit });
+                selection = new SelMod.SelectionMask(doc.width, doc.height);
+                renderCanvas();
+                fitImageToScreen();
+            }],
+            ['Enhance details', commit => aiController.enhanceToLayer(doc, compositePixels({ live: false }), 'enhance.detail', 'Enhance details', { commit })],
+            ['AI denoise', commit => aiController.enhanceToLayer(doc, compositePixels({ live: false }), 'enhance.denoise', 'AI denoise', { commit })],
+            ['Restore faces', commit => aiController.enhanceToLayer(doc, compositePixels({ live: false }), 'face.restore', 'Restore faces', { commit })],
+            ['Depth bokeh', async commit => {
+                await aiController.estimateDepthForBokeh(doc, compositePixels({ live: false }), { commit });
+                syncInputsFromDoc();
+            }],
+            ['Inpaint selection', inpaintSelection],
         ];
 
         const sec = document.createElement('div');
         sec.className = 'pe-section';
-        for (const act of actions) {
+        for (const [label, run] of actions) {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'pe-chip-btn';
-            btn.textContent = act.label;
-            btn.addEventListener('click', async () => {
-                if (!doc) return;
-                pushHistory(act.label);
-                progressWrap.hidden = false;
-                progressBar.style.width = '30%';
-                try {
-                    await act.run();
-                    progressBar.style.width = '100%';
-                    renderCanvas();
-                    if (window.showToast) window.showToast(`${act.label} done`, 'success');
-                } catch (err) {
-                    dropLastHistory();
-                    if (window.showToast) window.showToast(`${act.label} failed: ${err.message}`, 'error');
-                } finally {
-                    setTimeout(() => { progressWrap.hidden = true; progressBar.style.width = '0%'; }, 400);
-                }
-            });
+            btn.dataset.aiAction = label;
+            btn.textContent = label;
+            btn.addEventListener('click', () => runAiAction(label, run));
             sec.appendChild(btn);
         }
 
@@ -783,34 +907,81 @@
         segBtn.type = 'button';
         segBtn.className = 'pe-chip-btn pe-btn-accent';
         segBtn.textContent = 'Select object';
-        segBtn.addEventListener('click', async () => {
-            if (!doc || !promptIn.value.trim()) return;
-            try {
-                const sel = ensureSelection();
-                await aiController.runSamSegmentation(doc, getCompositePixels(), sel, {
-                    text: promptIn.value.trim(),
-                    booleanMode: selectBoolean,
-                });
-                renderOverlay();
-                if (window.showToast) window.showToast('Object selected', 'success');
-            } catch (err) {
-                if (window.showToast) window.showToast(`Select object failed: ${err.message}`, 'error');
-            }
+        segBtn.dataset.aiAction = 'Select object';
+        segBtn.addEventListener('click', () => {
+            const text = promptIn.value.trim();
+            if (!text) return;
+            runAiAction('Select object', async (commit, check) => {
+                const { mask8 } = await aiController.runSamSegmentation(doc, visiblePixels(), { text });
+                check();
+                if (!mask8.some(v => v >= 128)) throw new Error('nothing in the photo matches');
+                applySelection(mask8, 'Select object', selectBoolean);
+            });
         });
+        promptIn.addEventListener('keydown', e => { if (e.key === 'Enter') segBtn.click(); });
         promptRow.append(promptIn, segBtn);
 
-        host.append(statusRow, progressWrap, promptRow, bgModelRow, sec);
+        host.append(statusRow, progressWrap, cancelBtn, promptRow, bgModelRow, sec);
         if (window.electronAPI?.onAiProgress) {
             window.electronAPI.onAiProgress(data => {
                 const pct = typeof data?.pct === 'number'
                     ? Math.min(100, Math.max(0, data.pct))
                     : (typeof data?.progress === 'number' ? Math.min(1, Math.max(0, data.progress)) * 100 : null);
-                if (pct !== null) {
-                    progressWrap.hidden = false;
+                if (pct !== null && aiBusy) {
                     progressBar.style.width = `${Math.round(pct)}%`;
                 }
             });
         }
+    }
+
+    /**
+     * Run one AI job at a time. `run(commit, check)` calls `commit()` when its result is ready: it records the undo
+     * step and returns the document to change, or throws when another photo was opened or the canvas changed size.
+     */
+    async function runAiAction(label, run) {
+        if (!doc) return;
+        const toast = (message, type) => { if (window.showToast) window.showToast(message, type); };
+        if (aiBusy) { toast('Another AI job is still running', 'info'); return; }
+        aiBusy = true;
+        const { width, height } = doc;
+        const session = docSession;
+        const check = () => {
+            if (session !== docSession || !doc || doc.width !== width || doc.height !== height) {
+                throw new Error('the photo changed in the meantime');
+            }
+        };
+        const commit = () => {
+            check();
+            pushHistory(label);
+            return doc;
+        };
+        const progress = el('pe-ai-progress');
+        const cancel = el('pe-ai-cancel');
+        const setBusy = busy => {
+            document.querySelectorAll('[data-ai-action]').forEach(button => { button.disabled = busy; });
+            if (progress) { progress.hidden = !busy; progress.firstElementChild.style.width = busy ? '5%' : '0%'; }
+            if (cancel) cancel.hidden = !busy;
+        };
+        setBusy(true);
+        try {
+            await run(commit, check);
+            renderCanvas();
+            if (aiController.lastEngine === 'local') toast(`${label}: Vision is offline, a basic filter was used instead`, 'warning');
+            else toast(`${label} done`, 'success');
+        } catch (err) {
+            if (err.cancelled) toast(`${label} cancelled`, 'info');
+            else toast(`${label} failed: ${err.message}`, 'error');
+        } finally {
+            aiBusy = false;
+            setBusy(false);
+        }
+    }
+
+    async function inpaintSelection(commit) {
+        const area = ensureSelection();
+        if (!area.hasSelection()) throw new Error('Make a selection first');
+        await aiController.inpaintSelection(doc, compositePixels({ live: false }), area.clone(), { commit });
+        selection.clear();
     }
 
     async function refreshAiStatus() {
@@ -818,7 +989,7 @@
         const text = el('pe-ai-status-text');
         if (!dot || !text) return;
         const st = await aiController.refreshStatus();
-        const online = !!(st && (st.vision || st.upscale || st.conductor));
+        const online = !!st?.vision;
         dot.classList.toggle('is-online', online);
         text.lastChild.textContent = online ? 'Vision service online' : 'Vision service offline';
     }
@@ -836,7 +1007,6 @@
     function applyCanvasTransform() {
         const c = getCanvas();
         if (c) c.style.transform = `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`;
-        syncOverlaySize();
         renderOverlay();
     }
 
@@ -906,7 +1076,12 @@
         size.min = '1'; size.max = '80'; size.value = String(brushSize);
         size.setAttribute('aria-label', 'Brush size');
         size.addEventListener('input', e => { brushSize = parseInt(e.target.value, 10); });
-        host.append(hint, color, size);
+        const back = document.createElement('input');
+        back.type = 'color';
+        back.value = bgColor;
+        back.setAttribute('aria-label', 'Background color');
+        back.addEventListener('input', e => { bgColor = e.target.value; });
+        host.append(hint, color, back, size);
     }
 
     function showSelectControls() {
@@ -920,7 +1095,7 @@
             modeSel.add(new Option(lbl, val));
         }
         modeSel.value = selectMode;
-        modeSel.addEventListener('change', () => { selectMode = modeSel.value; });
+        modeSel.addEventListener('change', () => { selectMode = modeSel.value; showSelectControls(); });
 
         const boolSel = document.createElement('select');
         boolSel.setAttribute('aria-label', 'Selection operation');
@@ -929,38 +1104,52 @@
         }
         boolSel.value = selectBoolean;
         boolSel.addEventListener('change', () => { selectBoolean = boolSel.value; });
+        host.append(modeSel, boolSel);
 
-        const tol = document.createElement('input');
-        tol.type = 'range';
-        tol.min = '1'; tol.max = '120'; tol.value = String(selectTolerance);
-        tol.setAttribute('aria-label', 'Selection tolerance');
-        tol.addEventListener('input', () => { selectTolerance = Number(tol.value); });
+        const slider = (text, label, min, max, value, set) => {
+            const row = document.createElement('label');
+            row.className = 'pe-control-row';
+            const span = document.createElement('span');
+            span.textContent = text;
+            const input = document.createElement('input');
+            input.type = 'range';
+            input.min = String(min);
+            input.max = String(max);
+            input.value = String(value);
+            input.setAttribute('aria-label', label);
+            input.addEventListener('input', () => set(Number(input.value)));
+            row.append(span, input);
+            host.append(row);
+        };
+        if (selectMode === 'wand' || selectMode === 'smart') {
+            slider('Tolerance', 'Selection tolerance', 1, 120, selectTolerance, v => { selectTolerance = v; });
+        }
+        if (selectMode === 'wand') {
+            const row = document.createElement('label');
+            row.className = 'pe-control-row';
+            const span = document.createElement('span');
+            span.textContent = 'Contiguous';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = selectContiguous;
+            box.addEventListener('change', () => { selectContiguous = box.checked; });
+            row.append(span, box);
+            host.append(row);
+        }
+        if (selectMode === 'brush') slider('Size', 'Brush size', 1, 80, brushSize, v => { brushSize = v; });
+        else slider('Feather', 'Selection feather', 0, 50, selectFeather, v => { selectFeather = v; });
 
-        const invertBtn = document.createElement('button');
-        invertBtn.type = 'button';
-        invertBtn.className = 'pe-chip-btn';
-        invertBtn.textContent = 'Invert';
-        invertBtn.addEventListener('click', () => { ensureSelection().invert(); renderOverlay(); });
-
-        const clearBtn = document.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.className = 'pe-chip-btn';
-        clearBtn.textContent = 'Clear';
-        clearBtn.addEventListener('click', () => { ensureSelection().clear(); renderOverlay(); });
-
-        const toMaskBtn = document.createElement('button');
-        toMaskBtn.type = 'button';
-        toMaskBtn.className = 'pe-chip-btn';
-        toMaskBtn.textContent = 'To mask';
-        toMaskBtn.addEventListener('click', () => {
-            const layer = doc?.getActiveLayer();
-            if (!layer) return;
-            pushHistory('Selection to mask');
-            ensureSelection().toLayerMask(layer);
-            renderCanvas();
-        });
-
-        host.append(modeSel, boolSel, tol, invertBtn, clearBtn, toMaskBtn);
+        const row = document.createElement('div');
+        row.className = 'pe-chip-row';
+        for (const [label, command] of [['Invert', 'inverse'], ['Clear', 'deselect'], ['To mask', 'to-mask']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pe-chip-btn';
+            button.textContent = label;
+            button.addEventListener('click', () => commands.run(command));
+            row.append(button);
+        }
+        host.append(row);
     }
 
     function showRetouchControls() {
@@ -1001,12 +1190,9 @@
             return;
         }
         pushHistory('Crop');
-        doc.crop(x, y, w, h);
         dragStart = dragCur = null;
-        selection = new SelMod.SelectionMask(doc.width, doc.height);
-        renderCanvas();
         setToolOptions('');
-        fitImageToScreen();
+        cropDocument(x, y, w, h);
         if (window.showToast) window.showToast('Cropped', 'success');
     }
 
@@ -1080,15 +1266,225 @@
         context.restore();
     }
 
+    // ── Selecting ───────────────────────────────────────────────────────────
+    function selectionChanged() {
+        renderOverlay();
+        if (selection.hasSelection() && !selection.bounds(128)) {
+            if (window.showToast) window.showToast('No pixel is more than half selected, so the outline is hidden', 'info');
+        }
+    }
+
+    function applySelection(mask, label, mode) {
+        pushHistory(label, { content: false });
+        ensureSelection().applyIncoming(mask, mode);
+        selectionChanged();
+    }
+
+    const SELECT_LABELS = {
+        rect: 'Rectangle', ellipse: 'Ellipse', lasso: 'Lasso', wand: 'Fuzzy wand', smart: 'Smart select', brush: 'Selection brush',
+    };
+
+    function beginSelect(ev, pt) {
+        const sel = ensureSelection();
+        const mode = ev.shiftKey && ev.altKey ? 'intersect' : ev.shiftKey ? 'add' : ev.altKey ? 'subtract' : selectBoolean;
+        if (selectMode === 'wand' || selectMode === 'smart') {
+            if (pt.x < 0 || pt.y < 0 || pt.x >= doc.width || pt.y >= doc.height) return;
+            const pixels = visiblePixels();
+            const mask = selectMode === 'wand'
+                ? SelectTools.magicWandSelect(pixels, doc.width, doc.height, pt.x, pt.y, {
+                    tolerance: selectTolerance, contiguous: selectContiguous, feather: selectFeather,
+                })
+                : SelMod.blurAlpha1D(SelectTools.quickSmartSelect(pixels, doc.width, doc.height, [pt], {
+                    tolerance: selectTolerance,
+                }), doc.width, doc.height, selectFeather);
+            applySelection(mask, SELECT_LABELS[selectMode], mode);
+            return;
+        }
+        const inside = mode === 'replace' && sel.hasSelection() && sel.alphaAt(pt.x, pt.y) >= 0.5;
+        const kind = selectMode === 'brush' ? 'brush' : inside ? 'outline' : selectMode === 'lasso' ? 'lasso' : 'marquee';
+        selectDrag = { kind, mode, start: pt, cur: pt, points: [pt], shiftHeld: ev.shiftKey, altHeld: ev.altKey, dx: 0, dy: 0 };
+        renderOverlay();
+    }
+
+    function continueSelect(ev, pt) {
+        const drag = selectDrag;
+        // The Shift and Alt that chose the operation do not shape the marquee until they are pressed again
+        if (!ev.shiftKey) drag.shiftHeld = false;
+        if (!ev.altKey) drag.altHeld = false;
+        drag.square = ev.shiftKey && !drag.shiftHeld;
+        drag.centred = ev.altKey && !drag.altHeld;
+        drag.cur = pt;
+        drag.dx = Math.round(pt.x - drag.start.x);
+        drag.dy = Math.round(pt.y - drag.start.y);
+        if (drag.kind === 'lasso' || drag.kind === 'brush') drag.points.push(pt);
+        renderOverlay();
+    }
+
+    function paintSelection(points) {
+        const mask = new Uint8Array(doc.width * doc.height);
+        points.forEach((p, i) => {
+            const from = points[Math.max(0, i - 1)];
+            SelectTools.paintSelectionBrush(mask, doc.width, doc.height, from.x, from.y, p.x, p.y, { radius: brushSize, hardness: brushHardness });
+        });
+        return mask;
+    }
+
+    function finishSelect() {
+        const drag = selectDrag;
+        selectDrag = null;
+        const { width: w, height: h } = doc;
+        if (drag.kind === 'brush') {
+            applySelection(paintSelection(drag.points), quickMask ? 'Quick mask' : SELECT_LABELS.brush, drag.mode);
+            return;
+        }
+        const travelled = Math.hypot(drag.cur.x - drag.start.x, drag.cur.y - drag.start.y) * zoom;
+        if (travelled < 3) {
+            // A click: outside or inside, it drops the selection
+            renderOverlay();
+            if (drag.mode === 'replace') commands.deselect();
+            return;
+        }
+        if (drag.kind === 'outline') {
+            pushHistory('Move selection outline', { content: false });
+            selection.translate(drag.dx, drag.dy);
+            selectionChanged();
+            return;
+        }
+        let mask;
+        if (drag.kind === 'lasso') {
+            mask = SelectTools.createPolygonSelection(w, h, drag.points, selectFeather);
+        } else {
+            const { x0, y0, x1, y1 } = marqueeBox(drag);
+            const make = selectMode === 'ellipse' ? SelectTools.createEllipseSelection : SelectTools.createRectSelection;
+            mask = make(w, h, x0, y0, x1, y1, selectFeather);
+        }
+        applySelection(mask, SELECT_LABELS[selectMode], drag.mode);
+    }
+
+    function toggleQuickMask() {
+        const sel = ensureSelection();
+        quickMask = !quickMask;
+        // As in Photoshop, nothing selected starts with nothing masked; leaving without painting selects nothing
+        if (quickMask && !sel.hasSelection()) sel.selectAll();
+        else if (!quickMask && sel.data.every(v => v === 255)) sel.clear();
+        if (quickMask) {
+            setActiveTool('draw');
+            const hint = el('photo-editor-tool-hint');
+            if (hint) hint.textContent = 'Quick mask: paint to mask, hold Alt to unmask, Q to finish.';
+        } else setActiveTool('select');
+        renderOverlay();
+    }
+
+    // ── Moving layers and selected pixels ───────────────────────────────────
+    /** Start moving, or go on with the last move when nothing happened since (so the pixels stay afloat). */
+    function beginMove({ duplicate = false } = {}) {
+        const layer = doc.getActiveLayer();
+        const refuse = message => { if (window.showToast) window.showToast(message, 'info'); return null; };
+        if (!layer?.pixels) return refuse('This layer has no pixels to move');
+        if (layer.locked) return refuse('This layer is locked');
+        const area = ensureSelection().hasSelection() ? selection : null;
+        if (!duplicate && lastMove && lastMove.step === history.snapshotId && lastMove.session.layerId === layer.id) {
+            return { session: lastMove.session, fromX: lastMove.session.dx, fromY: lastMove.session.dy };
+        }
+        if (area) {
+            const session = new Clipboard.MoveSession(doc, layer, area, { duplicate });
+            if (session.empty) return refuse('The selected area is empty on this layer');
+            pushHistory(duplicate ? 'Duplicate selection' : 'Move selection');
+            if (layer.type !== 'raster') doc.rasterizeLayerById(layer.id);
+            return { session, fromX: 0, fromY: 0, recorded: true };
+        }
+        pushHistory(duplicate ? 'Duplicate layer' : 'Move layer');
+        const moved = duplicate ? doc.duplicateLayer() : layer;
+        return { session: new Clipboard.MoveSession(doc, moved), fromX: 0, fromY: 0, recorded: true };
+    }
+
+    function applyMoveDrag() {
+        if (!moveDrag?.session || !moveDrag.pending) return;
+        moveDrag.pending = false;
+        moveDrag.session.moveTo(moveDrag.fromX + moveDrag.dx, moveDrag.fromY + moveDrag.dy);
+    }
+
+    function continueMove(ev, pt) {
+        let dx = Math.round(pt.x - moveDrag.start.x), dy = Math.round(pt.y - moveDrag.start.y);
+        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        if (!moveDrag.session) {
+            if (!dx && !dy) return;
+            const begun = beginMove({ duplicate: moveDrag.duplicate });
+            if (!begun) { moveDrag = null; return; }
+            if (!begun.recorded) pushHistory(begun.session.clip ? 'Move selection' : 'Move layer');
+            Object.assign(moveDrag, begun);
+        }
+        Object.assign(moveDrag, { dx, dy, pending: true });
+        requestRender();
+    }
+
+    function finishMove() {
+        const drag = moveDrag;
+        moveDrag = null;
+        if (!drag.session) return;
+        drag.session.moveTo(drag.fromX + drag.dx, drag.fromY + drag.dy, selection);
+        lastMove = { session: drag.session, step: history.snapshotId };
+        renderCanvas();
+    }
+
+    /** Arrow keys: a run of them is one undo step. */
+    function nudge(dx, dy) {
+        if (currentTool === 'select') {
+            if (!ensureSelection().hasSelection()) return false;
+            if (lastMove?.outline !== history.snapshotId) pushHistory('Move selection outline', { content: false });
+            selection.translate(dx, dy);
+            lastMove = { outline: history.snapshotId };
+            renderOverlay();
+            return true;
+        }
+        if (currentTool !== 'move-layer') return false;
+        const begun = beginMove();
+        if (!begun) return true;
+        if (!begun.recorded && !lastMove.nudged) pushHistory(begun.session.clip ? 'Move selection' : 'Move layer');
+        begun.session.moveTo(begun.fromX + dx, begun.fromY + dy, selection);
+        lastMove = { session: begun.session, step: history.snapshotId, nudged: true };
+        requestRender();
+        return true;
+    }
+
     // ── Pointer Handling ────────────────────────────────────────────────────
+    const brushIsDark = () => {
+        const [r, g, b] = ColorEngine.hexToRgb(brushColor);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+    };
+
+    function paintStroke(points) {
+        const active = doc.getActiveLayer();
+        if (editingMask && active?.mask) {
+            // On a mask, a dark colour hides and a light one shows
+            PaintRetouch.stampBrushStroke(active, points, { editMask: true, erase: brushIsDark(), size: brushSize * 2, hardness: brushHardness });
+            return;
+        }
+        PaintRetouch.stampBrushStroke(ensureActiveRasterLayer(), points, {
+            size: brushSize * 2,
+            color: brushColor,
+            hardness: brushHardness,
+            opacity: brushOpacity,
+            selectionMask: selection && selection.hasSelection() ? selection : null,
+        });
+    }
+
     function onPointerDown(ev) {
         if (!doc) return;
         const pt = canvasPoint(ev);
 
+        if (currentTool === 'move' || spaceHeld || ev.button === 1) {
+            panStart = { x: ev.clientX - panOffset.x, y: ev.clientY - panOffset.y };
+            return;
+        }
+
+        if (currentTool === 'move-layer' || (ev.ctrlKey && currentTool !== 'text')) {
+            moveDrag = { start: pt, duplicate: ev.altKey, session: null, dx: 0, dy: 0 };
+            return;
+        }
+
         if (currentTool === 'sample') {
-            const c = getCanvas();
-            const imgData = getCtx().getImageData(0, 0, c.width, c.height);
-            const sampled = TransformAnnotate.sampleEyedropper(imgData.data, c.width, c.height, pt.x, pt.y, sampleSize);
+            const sampled = TransformAnnotate.sampleEyedropper(visiblePixels(), doc.width, doc.height, pt.x, pt.y, sampleSize);
             brushColor = sampled.hex;
             setActiveTool('draw');
             return;
@@ -1096,7 +1492,6 @@
 
         if (currentTool === 'crop' || currentTool === 'markup') {
             dragging = true;
-            if (currentTool === 'markup') pushHistory('Arrow');
             dragStart = pt;
             dragCur = pt;
             renderOverlay();
@@ -1104,97 +1499,61 @@
         }
 
         if (currentTool === 'select') {
-            const sel = ensureSelection();
-            if (selectMode === 'wand') {
-                const c = getCanvas();
-                const rgba = getCtx().getImageData(0, 0, c.width, c.height).data;
-                const mask = SelectTools.magicWandSelect(rgba, c.width, c.height, pt.x, pt.y, {
-                    tolerance: selectTolerance,
-                    contiguous: selectContiguous,
-                });
-                sel.applyIncoming(mask, selectBoolean);
-                renderOverlay();
-                return;
-            }
-            if (selectMode === 'smart') {
-                const c = getCanvas();
-                const rgba = getCtx().getImageData(0, 0, c.width, c.height).data;
-                const mask = SelectTools.quickSmartSelect(rgba, c.width, c.height, [pt], {
-                    tolerance: selectTolerance,
-                });
-                sel.applyIncoming(mask, selectBoolean);
-                renderOverlay();
-                return;
-            }
-            dragging = true;
-            dragStart = pt;
-            dragCur = pt;
-            if (selectMode === 'lasso') lassoPoints = [pt];
-            if (selectMode === 'brush') {
-                lastDrawnPt = pt;
-                SelectTools.paintSelectionBrush(sel.data, doc.width, doc.height, pt.x, pt.y, pt.x, pt.y, {
-                    radius: brushSize,
-                    hardness: brushHardness,
-                    subtract: selectBoolean === 'subtract',
-                });
-                renderOverlay();
-            }
+            beginSelect(ev, pt);
             return;
         }
 
         if (currentTool === 'draw') {
+            if (quickMask) {
+                const mode = brushIsDark() !== ev.altKey ? 'subtract' : 'add';
+                selectDrag = { kind: 'brush', mode, start: pt, cur: pt, points: [pt], dx: 0, dy: 0 };
+                renderOverlay();
+                return;
+            }
             dragging = true;
             pushHistory(editingMask ? 'Paint mask' : 'Brush');
-            strokePoints = [pt];
             lastDrawnPt = pt;
-            const layer = ensureActiveRasterLayer();
-            if (editingMask && layer.mask) {
-                Layers.paintLayerMask(layer.mask, pt.x, pt.y, brushSize, brushHardness, brushColor === '#000000' ? 0 : 255, 1);
-            } else {
-                PaintRetouch.stampBrushDab(layer, pt.x, pt.y, {
-                    size: brushSize * 2,
-                    color: brushColor,
-                    hardness: brushHardness,
-                    opacity: brushOpacity,
-                    selectionMask: selection && selection.hasSelection() ? selection : null,
-                });
-            }
+            paintStroke([pt]);
             renderCanvas();
             return;
         }
 
         if (currentTool === 'retouch') {
-            if (retouchMode === 'clone' && ev.altKey) {
-                cloneSource = pt;
-                if (window.showToast) window.showToast('Clone source set', 'info');
-                return;
+            if (retouchMode === 'clone') {
+                if (ev.altKey) {
+                    cloneSource = pt;
+                    if (window.showToast) window.showToast('Clone source set', 'info');
+                    return;
+                }
+                if (!cloneSource) {
+                    if (window.showToast) window.showToast('Alt-click the area to copy from first', 'info');
+                    return;
+                }
             }
             dragging = true;
             dragStart = pt;
+            dragCur = null;
             lastDrawnPt = pt;
-            pushHistory(retouchMode);
+            if (retouchMode === 'gradient') return;
+            pushHistory(RETOUCH_LABELS[retouchMode]);
             if (retouchMode === 'clone') {
                 const layer = ensureActiveRasterLayer();
                 cloneSnapshot = layer.pixels ? new Uint8ClampedArray(layer.pixels) : null;
                 cloneSnapshotW = layer.width;
                 cloneSnapshotH = layer.height;
             }
-            if (retouchMode !== 'gradient') {
-                applyRetouchDab(pt);
-                renderCanvas();
-            }
+            applyRetouchDab(pt);
+            renderCanvas();
             return;
         }
 
-        if (currentTool === 'text') {
-            placeTextAt(pt, ev);
-            return;
-        }
-
-        if (currentTool === 'move') {
-            panStart = { x: ev.clientX - panOffset.x, y: ev.clientY - panOffset.y };
-        }
+        if (currentTool === 'text') placeTextAt(pt, ev);
     }
+
+    const RETOUCH_LABELS = {
+        eraser: 'Eraser', heal: 'Spot heal', clone: 'Clone stamp', dodge: 'Dodge', burn: 'Burn', sponge: 'Sponge',
+        smudge: 'Smudge', redeye: 'Red-eye', gradient: 'Gradient',
+    };
 
     function applyRetouchDab(pt) {
         const layer = ensureActiveRasterLayer();
@@ -1227,7 +1586,7 @@
             PaintRetouch.dodgeBurnSpongeDab(layer, pt.x, pt.y, {
                 mode: retouchMode,
                 size: brushSize * 2,
-                strength: 0.25,
+                exposure: 0.25,
                 selectionMask: sel,
             });
         } else if (retouchMode === 'smudge' && lastDrawnPt) {
@@ -1247,108 +1606,72 @@
     }
 
     function onPointerMove(ev) {
-        if (currentTool === 'move' && panStart) {
+        if (panStart) {
             viewRevision++;
             panOffset = { x: ev.clientX - panStart.x, y: ev.clientY - panStart.y };
             applyCanvasTransform();
             return;
         }
-        if (!dragging || !doc) return;
+        if (!doc || !gestureActive()) return;
         const pt = canvasPoint(ev);
-        if (currentTool === 'crop' || currentTool === 'markup') {
+        if (selectDrag) { continueSelect(ev, pt); return; }
+        if (moveDrag) { continueMove(ev, pt); return; }
+        if (currentTool === 'crop' || currentTool === 'markup' || (currentTool === 'retouch' && retouchMode === 'gradient')) {
             dragCur = pt;
-            renderOverlay();
-        } else if (currentTool === 'select') {
-            dragCur = pt;
-            if (selectMode === 'lasso') lassoPoints.push(pt);
-            if (selectMode === 'brush') {
-                const prev = lastDrawnPt || pt;
-                SelectTools.paintSelectionBrush(ensureSelection().data, doc.width, doc.height, prev.x, prev.y, pt.x, pt.y, {
-                    radius: brushSize,
-                    hardness: brushHardness,
-                    subtract: selectBoolean === 'subtract',
-                });
-                lastDrawnPt = pt;
-            }
             renderOverlay();
         } else if (currentTool === 'draw') {
-            const layer = ensureActiveRasterLayer();
-            if (editingMask && layer.mask) {
-                Layers.paintLayerMask(layer.mask, pt.x, pt.y, brushSize, brushHardness, brushColor === '#000000' ? 0 : 255, 1);
-            } else {
-                PaintRetouch.stampBrushStroke(layer, [lastDrawnPt || pt, pt], {
-                    size: brushSize * 2,
-                    color: brushColor,
-                    hardness: brushHardness,
-                    opacity: brushOpacity,
-                    selectionMask: selection && selection.hasSelection() ? selection : null,
-                });
-            }
+            paintStroke([lastDrawnPt || pt, pt]);
             lastDrawnPt = pt;
-            strokePoints.push(pt);
-            renderCanvas();
-        } else if (currentTool === 'retouch' && retouchMode !== 'gradient') {
+            requestRender();
+        } else if (currentTool === 'retouch') {
             applyRetouchDab(pt);
             lastDrawnPt = pt;
-            renderCanvas();
+            requestRender();
         }
     }
 
     function onPointerUp() {
-        if (currentTool === 'move') { panStart = null; return; }
-        if (!dragging || !doc) return;
+        if (panStart) { panStart = null; return; }
+        if (!doc) return;
+        if (selectDrag) { finishSelect(); return; }
+        if (moveDrag) { finishMove(); return; }
+        if (!dragging) return;
         dragging = false;
+        if (currentTool === 'crop') return;
 
-        if (currentTool === 'select') {
-            const sel = ensureSelection();
-            if (selectMode === 'rect' && dragStart && dragCur) {
-                const mask = SelectTools.createRectSelection(doc.width, doc.height, dragStart.x, dragStart.y, dragCur.x, dragCur.y);
-                sel.applyIncoming(mask, selectBoolean);
-            } else if (selectMode === 'ellipse' && dragStart && dragCur) {
-                const mask = SelectTools.createEllipseSelection(doc.width, doc.height, dragStart.x, dragStart.y, dragCur.x, dragCur.y);
-                sel.applyIncoming(mask, selectBoolean);
-            } else if (selectMode === 'lasso' && lassoPoints.length > 2) {
-                const mask = SelectTools.createPolygonSelection(doc.width, doc.height, lassoPoints);
-                sel.applyIncoming(mask, selectBoolean);
-                lassoPoints = [];
-            }
-            dragStart = dragCur = null;
-            renderOverlay();
-            return;
-        }
-
-        if (currentTool === 'markup' && dragStart && dragCur) {
-            const dist = Math.hypot(dragCur.x - dragStart.x, dragCur.y - dragStart.y);
-            if (dist > 8) {
-                const layer = ensureActiveRasterLayer();
-                const off = document.createElement('canvas');
-                off.width = layer.width;
-                off.height = layer.height;
-                const octx = off.getContext('2d');
-                octx.putImageData(new ImageData(new Uint8ClampedArray(layer.pixels), layer.width, layer.height), 0, 0);
-                drawArrow(octx, dragStart, dragCur, brushColor, Math.max(3, brushSize));
-                layer.pixels = new Uint8ClampedArray(octx.getImageData(0, 0, layer.width, layer.height).data);
-                renderCanvas();
-                if (window.showToast) window.showToast('Arrow added', 'success');
-            } else {
-                dropLastHistory();
-            }
-            dragStart = dragCur = null;
-            renderOverlay();
-            return;
-        }
-
-        if (currentTool === 'retouch' && retouchMode === 'gradient' && dragStart && dragCur) {
+        const dragged = dragStart && dragCur ? Math.hypot(dragCur.x - dragStart.x, dragCur.y - dragStart.y) : 0;
+        if (currentTool === 'markup' && dragged > 8) {
+            pushHistory('Arrow');
             const layer = ensureActiveRasterLayer();
-            PaintRetouch.renderGradientFill(layer, dragStart.x, dragStart.y, dragCur.x, dragCur.y, {
+            const off = document.createElement('canvas');
+            off.width = layer.width;
+            off.height = layer.height;
+            const octx = off.getContext('2d');
+            octx.putImageData(new ImageData(layer.pixels, layer.width, layer.height), 0, 0);
+            octx.translate(-(layer.x || 0), -(layer.y || 0));
+            drawArrow(octx, dragStart, dragCur, brushColor, Math.max(3, brushSize));
+            layer.pixels = octx.getImageData(0, 0, layer.width, layer.height).data;
+            if (window.showToast) window.showToast('Arrow added', 'success');
+        } else if (currentTool === 'retouch' && retouchMode === 'gradient' && dragged > 2) {
+            pushHistory('Gradient');
+            PaintRetouch.renderGradientFill(ensureActiveRasterLayer(), dragStart.x, dragStart.y, dragCur.x, dragCur.y, {
                 startColor: brushColor, endColor: bgColor, opacity: brushOpacity,
                 selectionMask: selection && selection.hasSelection() ? selection : null,
             });
-            dragStart = dragCur = null;
-            renderCanvas();
         }
+        dragStart = dragCur = null;
         cloneSnapshot = null;
         lastDrawnPt = null;
+        renderCanvas();
+    }
+
+    /** Esc, or the system taking the pointer away: put things back as they were before the drag. */
+    function cancelGesture() {
+        const recorded = moveDrag?.session || (dragging && (currentTool === 'draw' || (currentTool === 'retouch' && retouchMode !== 'gradient')));
+        dragging = false;
+        panStart = dragStart = dragCur = selectDrag = moveDrag = lastDrawnPt = cloneSnapshot = null;
+        if (recorded) dropLastHistory();
+        else renderOverlay();
     }
 
     // ── Photo Loading & Sliding Window Filmstrip ────────────────────────────
@@ -1362,26 +1685,18 @@
         octx.drawImage(loadedImg, 0, 0);
         const pixels = new Uint8ClampedArray(octx.getImageData(0, 0, w, h).data);
 
-        originalBasePixels = new Uint8ClampedArray(pixels);
-        originalBaseSize = { width: w, height: h };
-
-        doc = new DocMod.EditorDocument({
+        openDocument(new DocMod.EditorDocument({
             name,
             width: w,
             height: h,
             layers: [Layers.createRasterLayer({ name: 'Photo', width: w, height: h, pixels })],
-        });
-        selection = new SelMod.SelectionMask(w, h);
-        editingMask = false;
-        compareActive = false;
-        resetHistory('Open');
-        syncInputsFromDoc();
-        renderCanvas();
-        fitImageToScreen();
+        }), pixels);
     }
 
     function loadPhoto(item) {
         const revision = ++loadRevision;
+        docSession++;
+        cancelGesture();
         const c = getCanvas();
         if (!c || !item) return;
         doc = null;
@@ -1484,88 +1799,60 @@
     }
 
     // ── Legacy AI Toggle/Revert ─────────────────────────────────────────────
+    /** Show an image file in place of the layers, as one undo step. */
+    async function replaceLayersWith(src, label) {
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.src = src;
+        await image.decode();
+        const session = docSession;
+        const c = document.createElement('canvas');
+        c.width = image.naturalWidth;
+        c.height = image.naturalHeight;
+        const context = c.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, c.width, c.height);
+        if (!doc || session !== docSession) return;
+        pushHistory(label);
+        doc.width = c.width;
+        doc.height = c.height;
+        doc.layers = [Layers.createRasterLayer({ name: label, width: c.width, height: c.height, pixels: data })];
+        doc.activeLayerId = doc.layers[0].id;
+        selection = new SelMod.SelectionMask(c.width, c.height);
+        renderCanvas();
+        fitImageToScreen();
+    }
+
     async function toggleAiAction(actionName, ipcFn, args, label) {
         const item = currentPhotos[currentPhotoIndex];
-        if (!item || !ipcFn) return;
+        if (!item || !ipcFn || !doc) return;
         const revision = loadRevision;
+        const toast = (message, type) => { if (window.showToast) window.showToast(message, type); };
         const buttonId = `pe-btn-${actionName}`;
         const button = el(buttonId);
-
-        if (activeAiEffect === buttonId) {
-            pushHistory(`Remove ${label}`);
-            const prev = new Image();
-            prev.crossOrigin = 'anonymous';
-            prev.onload = () => {
-                if (revision !== loadRevision) return;
-                initDocumentFromImage(prev, item.name || 'Photo');
-                clearAiButtonVisuals();
-                if (window.showToast) window.showToast(`Reverted ${label} to original`, 'info');
-            };
-            prev.src = originalImageSrc;
-            return;
-        }
-
         const cacheKey = `${item.path}:${actionName}`;
-        if (aiEnhanceCache.has(cacheKey)) {
-            const cachedPath = aiEnhanceCache.get(cacheKey);
-            pushHistory(label);
-            const enhancedImg = new Image();
-            enhancedImg.crossOrigin = 'anonymous';
-            enhancedImg.onload = () => {
-                if (revision !== loadRevision) return;
-                const w = enhancedImg.naturalWidth || enhancedImg.width;
-                const h = enhancedImg.naturalHeight || enhancedImg.height;
-                const off = document.createElement('canvas');
-                off.width = w; off.height = h;
-                off.getContext('2d').drawImage(enhancedImg, 0, 0);
-                const px = new Uint8ClampedArray(off.getContext('2d').getImageData(0, 0, w, h).data);
-                doc.width = w; doc.height = h;
-                doc.layers = [Layers.createRasterLayer({ name: label, width: w, height: h, pixels: px })];
-                doc.activeLayerId = doc.layers[0].id;
-                setAiButtonApplied(buttonId);
-                renderCanvas();
-                fitImageToScreen();
-                if (window.showToast) window.showToast(`Applied cached ${label} ✓`, 'success');
-            };
-            enhancedImg.src = window.sanitizePath(cachedPath);
-            return;
-        }
-
-        if (button) button.style.opacity = '0.5';
-        if (window.showToast) window.showToast(`${label}… running in background`, 'info');
         try {
-            const result = await ipcFn(...args);
-            if (button) button.style.opacity = '1';
-            if (revision !== loadRevision) return;
-            if (result && result.success && result.path) {
-                aiEnhanceCache.set(cacheKey, result.path);
-                pushHistory(label);
-                const enhancedImg = new Image();
-                enhancedImg.crossOrigin = 'anonymous';
-                enhancedImg.onload = () => {
-                    if (revision !== loadRevision) return;
-                    const w = enhancedImg.naturalWidth || enhancedImg.width;
-                    const h = enhancedImg.naturalHeight || enhancedImg.height;
-                    const off = document.createElement('canvas');
-                    off.width = w; off.height = h;
-                    off.getContext('2d').drawImage(enhancedImg, 0, 0);
-                    const px = new Uint8ClampedArray(off.getContext('2d').getImageData(0, 0, w, h).data);
-                    doc.width = w; doc.height = h;
-                    doc.layers = [Layers.createRasterLayer({ name: label, width: w, height: h, pixels: px })];
-                    doc.activeLayerId = doc.layers[0].id;
-                    setAiButtonApplied(buttonId);
-                    renderCanvas();
-                    fitImageToScreen();
-                    if (window.showToast) window.showToast(`${label} applied successfully! ✓`, 'success');
-                };
-                enhancedImg.onerror = () => { if (window.showToast) window.showToast('Failed to load enhanced image file', 'error'); };
-                enhancedImg.src = window.sanitizePath(result.path);
-            } else if (window.showToast) {
-                window.showToast(`${label} failed: ${result?.error || 'Unknown error'}`, 'error');
+            if (activeAiEffect === buttonId) {
+                await replaceLayersWith(originalImageSrc, `Remove ${label}`);
+                clearAiButtonVisuals();
+                toast(`Reverted ${label} to original`, 'info');
+                return;
             }
+            if (!aiEnhanceCache.has(cacheKey)) {
+                if (button) button.style.opacity = '0.5';
+                toast(`${label}… running in background`, 'info');
+                const result = await ipcFn(...args);
+                if (!result?.success || !result.path) throw new Error(result?.error || 'Unknown error');
+                aiEnhanceCache.set(cacheKey, result.path);
+            }
+            if (revision !== loadRevision) return;
+            await replaceLayersWith(window.sanitizePath(aiEnhanceCache.get(cacheKey)), label);
+            setAiButtonApplied(buttonId);
+            toast(`${label} done`, 'success');
         } catch (e) {
+            toast(`${label} failed: ${e.message}`, 'error');
+        } finally {
             if (button) button.style.opacity = '1';
-            if (window.showToast) window.showToast(`${label} error: ${e.message}`, 'error');
         }
     }
 
@@ -1591,7 +1878,7 @@
             if (!doc) return;
             pushHistory('Rotate');
             doc.rotate90(true);
-            selection = new SelMod.SelectionMask(doc.width, doc.height);
+            selection.rotate90(true);
             renderCanvas();
             fitImageToScreen();
             return;
@@ -1600,6 +1887,7 @@
             if (!doc) return;
             pushHistory('Flip');
             doc.flip(true);
+            selection.flip(true);
             renderCanvas();
             return;
         }
@@ -1629,6 +1917,7 @@
             return;
         }
 
+        if (gestureActive()) cancelGesture();
         currentTool = tool;
         dragStart = dragCur = null;
         const info = TOOL_INFO[tool] || { name: tool, hint: '' };
@@ -1664,7 +1953,7 @@
         });
 
         const c = getCanvas();
-        if (c) c.style.cursor = { move: 'grab', crop: 'crosshair', select: 'crosshair', draw: 'crosshair', retouch: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair' }[tool] || 'default';
+        if (c) c.style.cursor = { move: 'grab', 'move-layer': 'move', crop: 'crosshair', select: 'crosshair', draw: 'crosshair', retouch: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair' }[tool] || 'default';
 
         if (tool === 'crop') showCropControls();
         else if (tool === 'select') showSelectControls();
@@ -1677,14 +1966,12 @@
 
     // ── Save & Document Actions ─────────────────────────────────────────────
     async function saveImage() {
-        const c = getCanvas();
-        if (!c || !doc) return false;
-        renderCanvas();
+        if (!doc) return false;
         const item = currentPhotos[currentPhotoIndex];
         try {
             const res = await window.electronAPI.saveEditedImage({
                 originalPath: item ? item.path : null,
-                dataUrl: c.toDataURL('image/png'),
+                dataUrl: outputDataUrl(),
             });
             if (res && res.success) {
                 history.markSaved();
@@ -1719,14 +2006,7 @@
                 doc.addLayer(imported, true);
                 renderCanvas();
             } else {
-                doc = parsedDoc;
-                originalBasePixels = new Uint8ClampedArray(doc.composite(null));
-                originalBaseSize = { width: doc.width, height: doc.height };
-                selection = new SelMod.SelectionMask(doc.width, doc.height);
-                resetHistory('Open');
-                syncInputsFromDoc();
-                renderCanvas();
-                fitImageToScreen();
+                openDocument(parsedDoc, parsedDoc.composite(null));
             }
         } catch (err) {
             if (window.showToast) window.showToast(`Open failed: ${err.message}`, 'error');
@@ -1748,7 +2028,7 @@
                     quality: opts.quality,
                     bitDepth: opts.bitDepth,
                     embedIcc: opts.embedIcc,
-                    dataUrl: getCanvas().toDataURL('image/png'),
+                    dataUrl: outputDataUrl(),
                 },
             });
             if (!out || out.canceled) return;
@@ -1815,6 +2095,8 @@
         if (!(await confirmLeave('close'))) return;
         const modal = el('photo-editor-modal');
         if (modal) modal.style.display = 'none';
+        Menu.closeMenu();
+        docSession++;
         if (antsFrame) { cancelAnimationFrame(antsFrame); antsFrame = 0; }
         resetHistory('Open');
         window.setPhotosBackgroundInert(false);
@@ -1838,6 +2120,76 @@
         if (button) button.setAttribute('aria-pressed', String(open));
         window.appSettings.editorStripOpen = open;
         window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
+    }
+
+    // ── Edit and Select commands, keyboard ──────────────────────────────────
+    const commands = Commands.createCommands({
+        getDoc: () => doc,
+        getSelection: ensureSelection,
+        pushHistory,
+        selectionChanged,
+        render: renderCanvas,
+        crop: cropDocument,
+        composite: compositePixels,
+        applyLiveAdjustments: (pixels, w, h) => adjust(pixels, w, h, getAdjustments()),
+        rasterLayer: ensureActiveRasterLayer,
+        colors: () => ({ foreground: brushColor, background: bgColor }),
+        setTool: setActiveTool,
+        aiFill: () => runAiAction('Inpaint selection', inpaintSelection),
+        isQuickMask: () => quickMask,
+        toggleQuickMask,
+        toast: (message, type) => { if (window.showToast) window.showToast(message, type); },
+    });
+
+    const selectWith = (first, second = first) => () => {
+        selectMode = currentTool === 'select' && selectMode === first ? second : first;
+        setActiveTool('select');
+    };
+    const setColors = (foreground, background) => {
+        brushColor = foreground;
+        bgColor = background;
+        setActiveTool(currentTool);
+    };
+    const setBrushSize = size => {
+        brushSize = Math.min(80, Math.max(1, Math.round(size)));
+        setActiveTool(currentTool);
+    };
+    /** Photoshop's single-key tools; a second press of M or W switches to the other tool of the group. */
+    const TOOL_KEYS = {
+        v: () => setActiveTool('move-layer'),
+        h: () => setActiveTool('move'),
+        m: selectWith('rect', 'ellipse'),
+        l: selectWith('lasso'),
+        w: selectWith('wand', 'smart'),
+        b: () => setActiveTool('draw'),
+        c: () => setActiveTool('crop'),
+        t: () => setActiveTool('text'),
+        i: () => setActiveTool('sample'),
+        e: () => { retouchMode = 'eraser'; setActiveTool('retouch'); },
+        s: () => { retouchMode = 'clone'; setActiveTool('retouch'); },
+        g: () => { retouchMode = 'gradient'; setActiveTool('retouch'); },
+        x: () => setColors(bgColor, brushColor),
+        d: () => setColors('#000000', '#ffffff'),
+        '[': () => setBrushSize(Math.min(brushSize - 1, brushSize * 0.8)),
+        ']': () => setBrushSize(Math.max(brushSize + 1, brushSize * 1.25)),
+    };
+    const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+    /** True when the key was used. A focused list keeps its letters, a slider its arrows. */
+    function handleEditorKey(e, focused, typing) {
+        const chord = e.ctrlKey || e.metaKey || e.altKey;
+        const inList = focused?.tagName === 'SELECT';
+        if (typing && !(inList && chord)) return false;
+        if (e.key === ' ' && overViewport) { spaceHeld = true; return true; }
+        if (ARROWS[e.key]) {
+            if (chord || ['INPUT', 'SELECT'].includes(focused?.tagName)) return false;
+            const step = e.shiftKey ? 10 : 1;
+            return nudge(ARROWS[e.key][0] * step, ARROWS[e.key][1] * step);
+        }
+        if (commands.handleKey(e)) return true;
+        const tool = !chord && !e.repeat && TOOL_KEYS[e.key.toLowerCase()];
+        if (tool) tool();
+        return !!tool;
     }
 
     // ── Event Wiring ────────────────────────────────────────────────────────
@@ -1932,7 +2284,10 @@
             const layer = doc?.getActiveLayer();
             if (!layer) return;
             pushHistory('Layer mask');
-            if (!layer.mask) layer.mask = Layers.createLayerMask(doc.width, doc.height, 255);
+            if (!layer.mask) {
+                ensureSelection().toLayerMask(layer);
+                selection.clear();
+            }
             else layer.mask.enabled = !layer.mask.enabled;
             renderCanvas();
         });
@@ -1959,7 +2314,7 @@
         el('pe-act-new')?.addEventListener('click', async () => {
             const cfg = await Dialogs.showNewCanvasDialog();
             if (!cfg) return;
-            doc = new DocMod.EditorDocument({
+            const blank = new DocMod.EditorDocument({
                 name: cfg.name,
                 width: cfg.width,
                 height: cfg.height,
@@ -1967,12 +2322,7 @@
                 colorSpace: cfg.colorSpace,
                 background: cfg.background || 'white',
             });
-            originalBasePixels = new Uint8ClampedArray(doc.composite(null));
-            originalBaseSize = { width: doc.width, height: doc.height };
-            selection = new SelMod.SelectionMask(doc.width, doc.height);
-            resetHistory('New');
-            renderCanvas();
-            fitImageToScreen();
+            openDocument(blank, blank.composite(null), 'New');
         });
         el('pe-act-open')?.addEventListener('click', () => handleOpenOrImport(false));
         el('pe-act-import-layer')?.addEventListener('click', () => handleOpenOrImport(true));
@@ -1982,7 +2332,7 @@
             if (!cfg) return;
             pushHistory('Resize image');
             doc.resizeImage(cfg.width, cfg.height, cfg.method);
-            selection = new SelMod.SelectionMask(doc.width, doc.height);
+            selection.resize(doc.width, doc.height);
             renderCanvas();
             fitImageToScreen();
         });
@@ -1991,8 +2341,9 @@
             const cfg = await Dialogs.showResizeCanvasDialog(doc);
             if (!cfg) return;
             pushHistory('Resize canvas');
+            const { ox, oy } = DocMod.anchorOffset(doc.width, doc.height, cfg.width, cfg.height, cfg.anchor);
             doc.resizeCanvas(cfg.width, cfg.height, cfg.anchor, cfg.fill);
-            selection = new SelMod.SelectionMask(doc.width, doc.height);
+            selection.reframe(-ox, -oy, doc.width, doc.height);
             renderCanvas();
             fitImageToScreen();
         });
@@ -2034,11 +2385,6 @@
             const auto = Presets.analyzeAutoEnhance(imgData.data, c.width, c.height);
             Object.assign(getAdjustments(), auto);
             syncInputsFromDoc();
-            renderCanvas();
-        });
-        el('pe-preset-intensity')?.addEventListener('input', e => {
-            if (!doc) return;
-            getAdjustments().presetIntensity = Number(e.target.value);
             renderCanvas();
         });
         el('pe-load-lut')?.addEventListener('click', async () => {
@@ -2105,18 +2451,28 @@
         const c = getCanvas();
         if (c) {
             c.addEventListener('pointerdown', event => {
-                if (event.button !== 0) return;
+                if (event.button > 1) return;
                 event.preventDefault();
                 c.setPointerCapture(event.pointerId);
                 onPointerDown(event);
             });
             const viewport = c.parentElement;
             viewport.addEventListener('pointerdown', event => {
-                if (event.button !== 0 || event.target !== viewport || currentTool !== 'move' || !doc) return;
+                const fromOutside = ['move', 'move-layer', 'select', 'crop'].includes(currentTool) || event.button === 1;
+                if (event.button > 1 || event.target !== viewport || !fromOutside || !doc) return;
                 event.preventDefault();
                 viewport.setPointerCapture(event.pointerId);
                 onPointerDown(event);
             });
+            viewport.addEventListener('contextmenu', event => {
+                if (!doc || currentTool !== 'select') return;
+                event.preventDefault();
+                Menu.openMenu(commands.contextMenu(), {
+                    x: event.clientX, y: event.clientY, label: 'Selection', container: el('photo-editor-modal'),
+                });
+            });
+            viewport.addEventListener('pointerenter', () => { overViewport = true; });
+            viewport.addEventListener('pointerleave', () => { overViewport = false; });
             viewport.addEventListener('dragover', event => {
                 event.preventDefault();
                 viewport.classList.add('is-drop-target');
@@ -2150,7 +2506,7 @@
 
             window.addEventListener('pointermove', onPointerMove);
             window.addEventListener('pointerup', onPointerUp);
-            window.addEventListener('pointercancel', onPointerUp);
+            window.addEventListener('pointercancel', cancelGesture);
 
             viewport.addEventListener('wheel', event => {
                 event.preventDefault();
@@ -2213,6 +2569,7 @@
             });
             input.addEventListener('change', () => { slidingInput = null; });
         };
+        bindSlider(el('pe-preset-intensity'), 'presetIntensity');
         for (const key of LEGACY_SLIDERS) bindSlider(el(`pe-${key}`), key);
         for (const key of EXTRA_SLIDERS) bindSlider(el(EXTRA_SLIDER_IDS[key]), key);
 
@@ -2256,14 +2613,17 @@
         window.addEventListener('keydown', e => {
             const modal = el('photo-editor-modal');
             if (!editorOpen() || document.querySelector('dialog[open]')) return;
-            const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) &&
-                !['range', 'color'].includes(document.activeElement?.type);
+            if (Menu.isOpen()) return;
+            const focused = document.activeElement;
+            const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(focused?.tagName) &&
+                !['range', 'color', 'checkbox'].includes(focused?.type);
             if (e.key === 'Escape') {
                 if (typing) return;
                 e.stopPropagation();
                 e.preventDefault();
-                if (dragStart || dragCur) { dragStart = dragCur = null; dragging = false; renderOverlay(); }
-                else if (selection && selection.hasSelection()) { selection.clear(); renderOverlay(); }
+                if (gestureActive() || dragStart) cancelGesture();
+                else if (quickMask) toggleQuickMask();
+                else if (selection && selection.hasSelection()) commands.deselect();
                 else if (currentTool !== 'move') setActiveTool('move');
                 return;
             }
@@ -2286,8 +2646,17 @@
             } else if (e.key === '\\' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
                 e.preventDefault();
                 setPanelsHidden(!el('photo-editor-modal').classList.contains('editor-panels-hidden'));
+            } else if (doc && !gestureActive() && handleEditorKey(e, focused, typing)) {
+                e.preventDefault();
+                e.stopPropagation();
             }
         }, true);
+        window.addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; }, true);
+        window.addEventListener('blur', () => { spaceHeld = false; });
+
+        const modal = el('photo-editor-modal');
+        Menu.attachMenu(el('pe-menu-edit'), 'Edit', () => commands.editMenu(), modal);
+        Menu.attachMenu(el('pe-menu-select'), 'Select', () => commands.selectMenu(), modal);
 
         window.addEventListener('resize', () => {
             if (editorOpen() && doc) renderCanvas();

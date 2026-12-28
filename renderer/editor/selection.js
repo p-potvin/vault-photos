@@ -15,75 +15,179 @@
 
     const BOOLEAN_MODES = ['replace', 'add', 'subtract', 'intersect'];
 
-    function blurAlpha1D(src, w, h, sigma) {
-        if (sigma <= 0.05) return new Uint8Array(src);
-        const radius = Math.min(48, Math.max(1, Math.ceil(sigma * 2.5)));
-        const kernel = new Float32Array(radius * 2 + 1);
-        const twoSigma2 = 2 * sigma * sigma;
-        let sum = 0;
-        for (let k = -radius; k <= radius; k++) {
-            const wt = Math.exp(-(k * k) / Math.max(1e-4, twoSigma2));
-            kernel[k + radius] = wt;
-            sum += wt;
-        }
-        for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
-
-        const tmp = new Float32Array(w * h);
+    /** Bounding box `[x0, y0, x1, y1)` of the non-zero values, grown by `pad` and clipped to the canvas. */
+    function paddedBounds(src, w, h, pad) {
+        let minX = w, minY = -1, maxX = -1, maxY = -1;
         for (let y = 0; y < h; y++) {
             const row = y * w;
+            let first = 0;
+            while (first < w && src[row + first] === 0) first++;
+            if (first === w) continue;
+            let last = w - 1;
+            while (src[row + last] === 0) last--;
+            if (minY < 0) minY = y;
+            maxY = y;
+            if (first < minX) minX = first;
+            if (last > maxX) maxX = last;
+        }
+        if (maxY < 0) return null;
+        return {
+            x0: Math.max(0, minX - pad), y0: Math.max(0, minY - pad),
+            x1: Math.min(w, maxX + 1 + pad), y1: Math.min(h, maxY + 1 + pad),
+        };
+    }
+
+    /** Run `fn(region, rw, rh)` on the part of the mask that can change, and write its result back. */
+    function processRegion(src, w, h, pad, fn) {
+        const out = new Uint8Array(w * h);
+        const box = paddedBounds(src, w, h, pad);
+        if (!box) return out;
+        const rw = box.x1 - box.x0, rh = box.y1 - box.y0;
+        const region = new Uint8Array(rw * rh);
+        for (let y = 0; y < rh; y++) {
+            const from = (box.y0 + y) * w + box.x0;
+            region.set(src.subarray(from, from + rw), y * rw);
+        }
+        const result = fn(region, rw, rh);
+        for (let y = 0; y < rh; y++) out.set(result.subarray(y * rw, (y + 1) * rw), (box.y0 + y) * w + box.x0);
+        return out;
+    }
+
+    function boxBlurRows(src, dst, w, h, r) {
+        const inv = 1 / (2 * r + 1);
+        for (let y = 0; y < h; y++) {
+            const row = y * w;
+            let sum = 0;
+            for (let k = -r; k <= r; k++) sum += src[row + clamp(k, 0, w - 1)];
             for (let x = 0; x < w; x++) {
-                let acc = 0;
-                for (let k = -radius; k <= radius; k++) {
-                    acc += src[row + clamp(x + k, 0, w - 1)] * kernel[k + radius];
-                }
-                tmp[row + x] = acc;
+                dst[row + x] = sum * inv;
+                sum += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
             }
         }
-        const out = new Uint8Array(w * h);
+    }
+
+    function boxBlurColumns(src, dst, w, h, r) {
+        const inv = 1 / (2 * r + 1);
+        const sums = new Float64Array(w);
+        for (let k = -r; k <= r; k++) {
+            const row = clamp(k, 0, h - 1) * w;
+            for (let x = 0; x < w; x++) sums[x] += src[row + x];
+        }
+        for (let y = 0; y < h; y++) {
+            const row = y * w;
+            const enter = Math.min(h - 1, y + r + 1) * w;
+            const leave = Math.max(0, y - r) * w;
+            for (let x = 0; x < w; x++) {
+                dst[row + x] = sums[x] * inv;
+                sums[x] += src[enter + x] - src[leave + x];
+            }
+        }
+    }
+
+    function gaussianSmall(src, w, h, sigma) {
+        const radius = Math.max(1, Math.ceil(sigma * 3));
+        const kernel = new Float32Array(radius * 2 + 1);
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) {
+            kernel[k + radius] = Math.exp(-(k * k) / (2 * sigma * sigma));
+            sum += kernel[k + radius];
+        }
+        for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
+        const tmp = new Float32Array(w * h);
         for (let y = 0; y < h; y++) {
             for (let x = 0; x < w; x++) {
                 let acc = 0;
-                for (let k = -radius; k <= radius; k++) {
-                    acc += tmp[clamp(y + k, 0, h - 1) * w + x] * kernel[k + radius];
-                }
-                out[y * w + x] = clamp(Math.round(acc), 0, 255);
+                for (let k = -radius; k <= radius; k++) acc += src[y * w + clamp(x + k, 0, w - 1)] * kernel[k + radius];
+                tmp[y * w + x] = acc;
+            }
+        }
+        const out = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) {
+            for (let k = -radius; k <= radius; k++) {
+                const from = clamp(y + k, 0, h - 1) * w;
+                const weight = kernel[k + radius];
+                for (let x = 0; x < w; x++) out[y * w + x] += tmp[from + x] * weight;
             }
         }
         return out;
     }
 
-    function morphAlpha(src, w, h, radius, dilate = true) {
-        const r = Math.min(64, Math.max(0, Math.round(radius)));
+    /**
+     * Gaussian blur of a mask. Small sigmas use the kernel itself; larger ones three box blurs, whose cost
+     * does not depend on the radius. A selection that touches the canvas edge stays solid there.
+     */
+    function blurAlpha1D(src, w, h, sigma) {
+        if (!(sigma > 0.05)) return new Uint8Array(src);
+        return processRegion(src, w, h, Math.ceil(sigma * 3) + 3, (region, rw, rh) => {
+            let result;
+            if (sigma < 2) {
+                result = gaussianSmall(region, rw, rh, sigma);
+            } else {
+                // Box widths whose combined variance is sigma² (Kovesi, "Fast Almost-Gaussian Filtering")
+                const ideal = Math.sqrt((12 * sigma * sigma) / 3 + 1);
+                let low = Math.floor(ideal);
+                if (low % 2 === 0) low--;
+                const lowCount = Math.round((12 * sigma * sigma - 3 * low * low - 12 * low - 9) / (-4 * low - 4));
+                let a = Float32Array.from(region);
+                let b = new Float32Array(rw * rh);
+                for (let pass = 0; pass < 3; pass++) {
+                    const r = ((pass < lowCount ? low : low + 2) - 1) / 2;
+                    boxBlurRows(a, b, rw, rh, r);
+                    boxBlurColumns(b, a, rw, rh, r);
+                }
+                result = a;
+            }
+            const out = new Uint8Array(rw * rh);
+            for (let i = 0; i < out.length; i++) out[i] = Math.round(result[i]);
+            return out;
+        });
+    }
+
+    /** Running max (or min) over `2r + 1` values of one line, in constant time per value (van Herk). */
+    function morphLine(data, start, stride, len, r, dilate, outside, buf, fwd, back) {
+        const size = 2 * r + 1;
+        const n = len + 2 * r;
+        for (let i = 0; i < r; i++) { buf[i] = outside; buf[n - 1 - i] = outside; }
+        for (let i = 0; i < len; i++) buf[i + r] = data[start + i * stride];
+        for (let i = 0; i < n; i++) {
+            const v = buf[i];
+            fwd[i] = i % size === 0 ? v : dilate ? Math.max(fwd[i - 1], v) : Math.min(fwd[i - 1], v);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+            const v = buf[i];
+            back[i] = i === n - 1 || (i + 1) % size === 0 ? v : dilate ? Math.max(back[i + 1], v) : Math.min(back[i + 1], v);
+        }
+        for (let i = 0; i < len; i++) {
+            data[start + i * stride] = dilate ? Math.max(back[i], fwd[i + 2 * r]) : Math.min(back[i], fwd[i + 2 * r]);
+        }
+    }
+
+    /**
+     * Grow or shrink a mask by `radius` px with an octagon, keeping soft edges. When shrinking, what lies
+     * outside the canvas counts as selected unless `outsideSelected` is false.
+     */
+    function morphAlpha(src, w, h, radius, dilate = true, outsideSelected = true) {
+        const r = Math.max(0, Math.round(radius));
         if (r === 0) return new Uint8Array(src);
-        // Separable Chebyshev / circular approximation via 2-pass window + corner check
-        const tmp = new Uint8Array(w * h);
-        for (let y = 0; y < h; y++) {
-            const row = y * w;
-            for (let x = 0; x < w; x++) {
-                let best = dilate ? 0 : 255;
-                const x0 = Math.max(0, x - r);
-                const x1 = Math.min(w - 1, x + r);
-                for (let sx = x0; sx <= x1; sx++) {
-                    const v = src[row + sx];
-                    if (dilate ? v > best : v < best) best = v;
-                }
-                tmp[row + x] = best;
+        return processRegion(src, w, h, r + 1, (data, rw, rh) => {
+            // An octagon is a square plus two diagonal strokes; the square must be at least 1 px or it leaves holes
+            const diagonal = Math.max(0, Math.min(Math.round(r * (1 - Math.SQRT1_2)), Math.floor((r - 1) / 2)));
+            const straight = r - 2 * diagonal;
+            const outside = dilate ? 0 : outsideSelected ? 255 : 0;
+            const longest = Math.max(rw, rh) + 2 * r;
+            const buf = new Uint8Array(longest), fwd = new Uint8Array(longest), back = new Uint8Array(longest);
+            const line = (start, stride, len, reach) => morphLine(data, start, stride, len, reach, dilate, outside, buf, fwd, back);
+            for (let y = 0; y < rh; y++) line(y * rw, 1, rw, straight);
+            for (let x = 0; x < rw; x++) line(x, rw, rh, straight);
+            if (diagonal > 0) {
+                // One direction at a time: a pixel must not be reached by both before the first pass is over
+                for (let x = 0; x < rw; x++) line(x, rw + 1, Math.min(rw - x, rh), diagonal);
+                for (let y = 1; y < rh; y++) line(y * rw, rw + 1, Math.min(rw, rh - y), diagonal);
+                for (let x = 0; x < rw; x++) line(x, rw - 1, Math.min(x + 1, rh), diagonal);
+                for (let y = 1; y < rh; y++) line(y * rw + rw - 1, rw - 1, Math.min(rw, rh - y), diagonal);
             }
-        }
-        const out = new Uint8Array(w * h);
-        for (let y = 0; y < h; y++) {
-            const y0 = Math.max(0, y - r);
-            const y1 = Math.min(h - 1, y + r);
-            for (let x = 0; x < w; x++) {
-                let best = dilate ? 0 : 255;
-                for (let sy = y0; sy <= y1; sy++) {
-                    const v = tmp[sy * w + x];
-                    if (dilate ? v > best : v < best) best = v;
-                }
-                out[y * w + x] = best;
-            }
-        }
-        return out;
+            return data;
+        });
     }
 
     function combineMaskArrays(existing, incoming, mode = 'replace') {
@@ -110,6 +214,22 @@
         return out;
     }
 
+    let revisions = 0;
+    const STRIPE = 8;
+    let stripeTile = null;
+    function stripePattern(ctx) {
+        if (!stripeTile) {
+            stripeTile = document.createElement('canvas');
+            stripeTile.width = stripeTile.height = STRIPE;
+            const tile = stripeTile.getContext('2d');
+            tile.fillStyle = '#111318';
+            for (let y = 0; y < STRIPE; y++) {
+                for (let x = 0; x < STRIPE; x++) if ((x + y) % STRIPE < STRIPE / 2) tile.fillRect(x, y, 1, 1);
+            }
+        }
+        return ctx.createPattern(stripeTile, 'repeat');
+    }
+
     class SelectionMask {
         constructor(width = 1, height = 1, initialData = null) {
             this.width = Math.max(1, Math.round(width));
@@ -117,20 +237,31 @@
             this.data = initialData
                 ? new Uint8Array(initialData)
                 : new Uint8Array(this.width * this.height);
-            this.quickMask = false;
-            this._activeCache = null;
-            this._segmentsCache = null;
+            this._invalidate();
         }
 
         _invalidate() {
+            this.revision = ++revisions;   // tells views built from this mask that they are out of date
             this._activeCache = null;
             this._segmentsCache = null;
         }
 
-        clone() {
-            const copy = new SelectionMask(this.width, this.height, this.data);
-            copy.quickMask = this.quickMask;
+        /** Independent copy; an unchanged mask is shared with `previous`, the last undo snapshot. */
+        clone(previous = null) {
+            const copy = new SelectionMask(1, 1);
+            copy.width = this.width;
+            copy.height = this.height;
+            copy.data = Layers.copyOrShare(this.data, previous?.data);
+            copy._invalidate();
             return copy;
+        }
+
+        /** Take over the content of another selection, copying it. */
+        replaceWith(other) {
+            this.width = other.width;
+            this.height = other.height;
+            this.data = new Uint8Array(other.data);
+            this._invalidate();
         }
 
         resize(newWidth, newHeight) {
@@ -205,14 +336,12 @@
 
         selectAll() {
             this.data.fill(255);
-            this._activeCache = true;
-            this._segmentsCache = null;
+            this._invalidate();
         }
 
         clear() {
             this.data.fill(0);
-            this._activeCache = false;
-            this._segmentsCache = null;
+            this._invalidate();
         }
 
         invert() {
@@ -265,6 +394,144 @@
             }
             this.data = blurred;
             this._invalidate();
+        }
+
+        /** Hard edge again: pixels at least half selected become fully selected, the others not at all. */
+        sharpen() {
+            if (!this.hasSelection()) return;
+            this.data = this.data.map(v => (v >= 128 ? 255 : 0));
+            this._invalidate();
+        }
+
+        /** Replace the selection by a band of `widthPx` centred on its outline. */
+        border(widthPx) {
+            if (!this.hasSelection() || !(widthPx > 0)) return;
+            const outer = Math.max(1, Math.ceil(widthPx / 2));
+            const inner = Math.max(0, Math.floor(widthPx / 2));
+            const grown = morphAlpha(this.data, this.width, this.height, outer, true);
+            const core = inner > 0 ? morphAlpha(this.data, this.width, this.height, inner, false, false) : this.data;
+            for (let i = 0; i < grown.length; i++) grown[i] = Math.min(grown[i], 255 - core[i]);
+            this.data = grown;
+            this._invalidate();
+        }
+
+        /** Select the unselected areas that are entirely surrounded by the selection. */
+        removeHoles() {
+            if (!this.hasSelection()) return;
+            const { width: w, height: h, data } = this;
+            const outside = new Uint8Array(w * h);
+            const queue = new Int32Array(w * h);
+            let head = 0, tail = 0;
+            const visit = i => { if (!outside[i] && data[i] < 128) { outside[i] = 1; queue[tail++] = i; } };
+            for (let x = 0; x < w; x++) { visit(x); visit((h - 1) * w + x); }
+            for (let y = 0; y < h; y++) { visit(y * w); visit(y * w + w - 1); }
+            const spread = step => {
+                while (head < tail) {
+                    const i = queue[head++];
+                    const x = i % w;
+                    if (x > 0) step(i - 1, i);
+                    if (x < w - 1) step(i + 1, i);
+                    if (i >= w) step(i - w, i);
+                    if (i < w * (h - 1)) step(i + w, i);
+                }
+            };
+            spread(visit);
+            // Fill each hole, then its soft rim: climb from the hole until the selection is solid
+            const out = new Uint8Array(data);
+            head = tail = 0;
+            for (let i = 0; i < out.length; i++) {
+                if (data[i] < 128 && !outside[i]) { out[i] = 255; queue[tail++] = i; }
+            }
+            spread((next, from) => {
+                if (out[next] === 255 || outside[next] || data[next] < data[from]) return;
+                out[next] = 255;
+                queue[tail++] = next;
+            });
+            this.data = out;
+            this._invalidate();
+        }
+
+        /** Replace the selection by a rounded rectangle filling its bounding box. */
+        roundedRectangle(radiusPercent = 50) {
+            const box = this.bounds(128) || this.bounds(1);
+            if (!box) return;
+            const r = (Math.min(box.width, box.height) / 2) * clamp(radiusPercent, 0, 100) / 100;
+            const out = new Uint8Array(this.width * this.height);
+            for (let y = 0; y < box.height; y++) {
+                const cy = Math.max(r - (y + 0.5), y + 0.5 - (box.height - r), 0);
+                for (let x = 0; x < box.width; x++) {
+                    const cx = Math.max(r - (x + 0.5), x + 0.5 - (box.width - r), 0);
+                    const coverage = cx > 0 && cy > 0 ? clamp01(r - Math.hypot(cx, cy) + 0.5) : 1;
+                    out[(box.y + y) * this.width + box.x + x] = Math.round(coverage * 255);
+                }
+            }
+            this.data = out;
+            this._invalidate();
+        }
+
+        /** Rebuild on a `nw` x `nh` canvas, each pixel coming from `source(x, y)` = [oldX, oldY]. */
+        _remap(nw, nh, source) {
+            const next = new Uint8Array(nw * nh);
+            if (this.hasSelection()) {
+                for (let y = 0; y < nh; y++) {
+                    for (let x = 0; x < nw; x++) {
+                        const [sx, sy] = source(x, y);
+                        if (sx >= 0 && sy >= 0 && sx < this.width && sy < this.height) next[y * nw + x] = this.data[sy * this.width + sx];
+                    }
+                }
+            }
+            this.width = nw;
+            this.height = nh;
+            this.data = next;
+            this._invalidate();
+        }
+
+        translate(dx, dy) {
+            this.reframe(-Math.round(dx), -Math.round(dy), this.width, this.height);
+        }
+
+        /** Follow a crop or a canvas resize: the new canvas starts at `(x, y)` of the old one. */
+        reframe(x, y, nw, nh) {
+            x = Math.round(x); y = Math.round(y);
+            nw = Math.max(1, Math.round(nw)); nh = Math.max(1, Math.round(nh));
+            const next = new Uint8Array(nw * nh);
+            const from = Math.max(0, x), to = Math.min(this.width, x + nw);
+            if (to > from) {
+                for (let row = Math.max(0, -y); row < nh && row + y < this.height; row++) {
+                    const start = (row + y) * this.width;
+                    next.set(this.data.subarray(start + from, start + to), row * nw + from - x);
+                }
+            }
+            this.width = nw;
+            this.height = nh;
+            this.data = next;
+            this._invalidate();
+        }
+
+        rotate90(clockwise = true) {
+            const { width: w, height: h } = this;
+            this._remap(h, w, clockwise ? (x, y) => [y, h - 1 - x] : (x, y) => [w - 1 - y, x]);
+        }
+
+        flip(horizontal = true) {
+            const { width: w, height: h } = this;
+            this._remap(w, h, horizontal ? (x, y) => [w - 1 - x, y] : (x, y) => [x, h - 1 - y]);
+        }
+
+        /** Selection made of what a layer shows (its pixels' alpha and mask), like Ctrl+click on a thumbnail. */
+        static fromLayer(layer, docW, docH, maskOnly = false) {
+            const sel = new SelectionMask(docW, docH);
+            const lx = layer.x || 0, ly = layer.y || 0;
+            const lw = layer.width || docW, lh = layer.height || docH;
+            for (let y = Math.max(0, ly); y < Math.min(docH, ly + lh); y++) {
+                for (let x = Math.max(0, lx); x < Math.min(docW, lx + lw); x++) {
+                    let a = !maskOnly && layer.pixels ? layer.pixels[((y - ly) * lw + x - lx) * 4 + 3] : 255;
+                    if (layer.mask) a *= Layers.maskAlphaAt(layer.mask, x - lx, y - ly);
+                    sel.data[y * docW + x] = Math.round(a);
+                }
+            }
+            sel._invalidate();
+            return sel;
         }
 
         /**
@@ -347,8 +614,8 @@
          */
         toLayerMask(layer) {
             if (!layer) return null;
-            const lw = layer.width;
-            const lh = layer.height;
+            const lw = layer.width || this.width;
+            const lh = layer.height || this.height;
             const lx = layer.x || 0;
             const ly = layer.y || 0;
             const mask = createLayerMask(lw, lh, 0);
@@ -370,67 +637,6 @@
         }
 
         /**
-         * Extract selected pixels from `sourceLayer` (or document composite) onto a new raster layer (`Ctrl+J`).
-         */
-        extractToNewLayer(doc, sourceLayer = null) {
-            if (!doc) return null;
-            const bounds = this.hasSelection()
-                ? this.bounds(1)
-                : { x: 0, y: 0, width: doc.width, height: doc.height };
-            if (!bounds) return null;
-
-            const srcComposite = sourceLayer && sourceLayer.pixels
-                ? null
-                : doc.composite();
-
-            const outPixels = new Uint8ClampedArray(bounds.width * bounds.height * 4);
-            for (let y = 0; y < bounds.height; y++) {
-                const docY = bounds.y + y;
-                for (let x = 0; x < bounds.width; x++) {
-                    const docX = bounds.x + x;
-                    const selA = this.hasSelection() ? this.data[docY * this.width + docX] / 255 : 1;
-                    if (selA <= 0) continue;
-
-                    let r = 0, g = 0, b = 0, a = 0;
-                    if (sourceLayer && sourceLayer.pixels) {
-                        const lx = docX - (sourceLayer.x || 0);
-                        const ly = docY - (sourceLayer.y || 0);
-                        if (lx >= 0 && ly >= 0 && lx < sourceLayer.width && ly < sourceLayer.height) {
-                            const sIdx = (ly * sourceLayer.width + lx) * 4;
-                            r = sourceLayer.pixels[sIdx];
-                            g = sourceLayer.pixels[sIdx + 1];
-                            b = sourceLayer.pixels[sIdx + 2];
-                            a = sourceLayer.pixels[sIdx + 3];
-                        }
-                    } else if (srcComposite) {
-                        const sIdx = (docY * doc.width + docX) * 4;
-                        r = srcComposite[sIdx];
-                        g = srcComposite[sIdx + 1];
-                        b = srcComposite[sIdx + 2];
-                        a = srcComposite[sIdx + 3];
-                    }
-
-                    const dIdx = (y * bounds.width + x) * 4;
-                    outPixels[dIdx] = r;
-                    outPixels[dIdx + 1] = g;
-                    outPixels[dIdx + 2] = b;
-                    outPixels[dIdx + 3] = Math.round(a * selA);
-                }
-            }
-
-            const newLayer = createRasterLayer({
-                name: sourceLayer ? `${sourceLayer.name} copy` : 'Selection copy',
-                x: bounds.x,
-                y: bounds.y,
-                width: bounds.width,
-                height: bounds.height,
-                pixels: outPixels,
-            });
-            doc.addLayer(newLayer);
-            return newLayer;
-        }
-
-        /**
          * Build RGBA buffer for Quick Mask (`Q`) translucent rubylith overlay.
          */
         buildQuickMaskOverlay() {
@@ -448,65 +654,72 @@
         }
 
         /**
-         * Extract contour line segments `[x0, y0, x1, y1, ...]` where mask crosses 128.
+         * Outline of the selection (where the mask crosses 128) as `[x0, y0, x1, y1, ...]`, collinear pixel
+         * edges merged into runs.
          */
         getContourSegments() {
             if (this._segmentsCache) return this._segmentsCache;
-            if (!this.hasSelection()) {
-                this._segmentsCache = new Float32Array(0);
-                return this._segmentsCache;
-            }
-            const w = this.width;
-            const h = this.height;
-            // Adaptive step for very high-res images so contour extraction & drawing stay fast
-            const step = Math.max(1, Math.floor(Math.max(w, h) / 1024));
+            const { width: w, height: h, data } = this;
             const segs = [];
-            const isSel = (x, y) => {
-                if (x < 0 || y < 0 || x >= w || y >= h) return false;
-                return this.data[y * w + x] >= 128;
-            };
-
-            for (let y = 0; y < h; y += step) {
-                const yNext = Math.min(h, y + step);
-                for (let x = 0; x < w; x += step) {
-                    const cur = isSel(x, y);
-                    if (!cur) continue;
-                    const xNext = Math.min(w, x + step);
-                    if (!isSel(x, y - step)) segs.push(x, y, xNext, y);
-                    if (!isSel(x, yNext)) segs.push(x, yNext, xNext, yNext);
-                    if (!isSel(x - step, y)) segs.push(x, y, x, yNext);
-                    if (!isSel(xNext, y)) segs.push(xNext, y, xNext, yNext);
+            const box = this.hasSelection() ? this.bounds(128) : null;
+            if (box) {
+                const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && data[y * w + x] >= 128;
+                const x1 = box.x + box.width, y1 = box.y + box.height;
+                for (let y = box.y; y <= y1; y++) {
+                    let start = -1, side = 0;
+                    for (let x = box.x; x <= x1; x++) {
+                        const inside = x < x1 && on(x, y), above = x < x1 && on(x, y - 1);
+                        const edge = inside === above ? 0 : inside ? 1 : 2;
+                        if (edge === side) continue;
+                        if (side) segs.push(start, y, x, y);
+                        start = x;
+                        side = edge;
+                    }
+                }
+                for (let x = box.x; x <= x1; x++) {
+                    let start = -1, side = 0;
+                    for (let y = box.y; y <= y1; y++) {
+                        const inside = y < y1 && on(x, y), left = y < y1 && on(x - 1, y);
+                        const edge = inside === left ? 0 : inside ? 1 : 2;
+                        if (edge === side) continue;
+                        if (side) segs.push(x, start, x, y);
+                        start = y;
+                        side = edge;
+                    }
                 }
             }
             this._segmentsCache = new Float32Array(segs);
             return this._segmentsCache;
         }
 
+        _outlinePath() {
+            if (this._pathCache && this._pathCache.segs === this.getContourSegments()) return this._pathCache.path;
+            const segs = this.getContourSegments();
+            const path = new Path2D();
+            for (let i = 0; i < segs.length; i += 4) {
+                path.moveTo(segs[i], segs[i + 1]);
+                path.lineTo(segs[i + 2], segs[i + 3]);
+            }
+            this._pathCache = { segs, path };
+            return path;
+        }
+
         /**
-         * Render animated black-and-white marching ants contour on a 2D canvas context.
+         * Marching ants: a white outline under moving diagonal stripes. Stripes rather than a dash pattern, which
+         * would restart on each of the outline's short segments and blink instead of march.
          */
         drawMarchingAnts(ctx, zoom = 1, phase = 0) {
-            if (!ctx || !this.hasSelection()) return;
-            const segs = this.getContourSegments();
-            if (!segs.length) return;
-            const invZoom = 1 / Math.max(0.05, zoom);
-            const dash = Math.max(3, 5 * invZoom);
-
+            if (!ctx || !this.getContourSegments().length) return;
+            const path = this._outlinePath();
+            const px = 1 / Math.max(1e-4, zoom);
             ctx.save();
-            ctx.lineWidth = Math.max(0.75, 1.25 * invZoom);
-            ctx.beginPath();
-            for (let i = 0; i < segs.length; i += 4) {
-                ctx.moveTo(segs[i], segs[i + 1]);
-                ctx.lineTo(segs[i + 2], segs[i + 3]);
-            }
+            ctx.lineWidth = 1.25 * px;
             ctx.strokeStyle = '#ffffff';
-            ctx.setLineDash([]);
-            ctx.stroke();
-
-            ctx.strokeStyle = '#111318';
-            ctx.setLineDash([dash, dash]);
-            ctx.lineDashOffset = -phase * invZoom;
-            ctx.stroke();
+            ctx.stroke(path);
+            const stripes = stripePattern(ctx);
+            stripes.setTransform(new DOMMatrix([px, 0, 0, px, phase * px, 0]));
+            ctx.strokeStyle = stripes;
+            ctx.stroke(path);
             ctx.restore();
         }
     }

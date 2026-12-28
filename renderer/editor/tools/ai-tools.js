@@ -4,13 +4,14 @@
     if (typeof module === 'object' && module.exports) {
         const Layers = require('../layers');
         const Document = require('../document');
-        module.exports = factory(Layers, Document);
+        module.exports = factory(Layers, Document, require('../selection'), require('../clipboard'));
     } else {
         root.VaultEditor = root.VaultEditor || {};
-        root.VaultEditor.AiTools = factory(root.VaultEditor.Layers, root.VaultEditor.Document);
+        root.VaultEditor.AiTools = factory(
+            root.VaultEditor.Layers, root.VaultEditor.Document, root.VaultEditor.Selection, root.VaultEditor.Clipboard);
     }
-})(typeof window !== 'undefined' ? window : globalThis, function (Layers, Document) {
-    const { createRasterLayer, createLayerMask } = Layers;
+})(typeof window !== 'undefined' ? window : globalThis, function (Layers, Document, Selection, Clipboard) {
+    const { createRasterLayer, compositeStack } = Layers;
     const { resizeMaskData, resizePixels } = Document;
 
     function rgbaToPngDataUrl(rgba, width, height) {
@@ -86,10 +87,17 @@
         return out;
     }
 
+    /**
+     * The jobs read a picture, wait for the service, then change a document. The document can change meanwhile, so
+     * the change goes through `opts.commit()`, which returns the document to write to or throws.
+     */
+    const commitTo = (doc, opts) => (opts.commit ? opts.commit() : doc);
+
     class AiToolsController {
         constructor(api = null) {
             this.api = api || (typeof window !== 'undefined' ? window.electronAPI : null);
             this.activeJobId = null;
+            this.lastEngine = null; // 'vision', 'upscale', or 'local' when the services were offline
             this.detectedObjects = [];
             this.samSessionId = null;
             this.models = {};
@@ -111,11 +119,7 @@
         }
 
         async cancelActiveJob() {
-            if (this.activeJobId && this.api?.aiCancel) {
-                const id = this.activeJobId;
-                this.activeJobId = null;
-                return this.api.aiCancel(id);
-            }
+            if (this.activeJobId && this.api?.aiCancel) return this.api.aiCancel(this.activeJobId);
             return { ok: false };
         }
 
@@ -131,10 +135,12 @@
                 unsub = this.api.onAiProgress(evt => onProgress(evt));
             }
             try {
-                const res = await this.api.aiRun({ op, inputs });
+                this.activeJobId = `vp-${crypto.randomUUID()}`;
+                const res = await this.api.aiRun({ op, inputs: { ...inputs, jobId: this.activeJobId } });
                 if (!res || res.error) {
-                    throw new Error(res?.error || `${op} failed`);
+                    throw Object.assign(new Error(res?.error || `${op} failed`), { cancelled: !!res?.cancelled });
                 }
+                this.lastEngine = res.engine || null;
                 return res;
             } finally {
                 this.activeJobId = null;
@@ -143,9 +149,9 @@
         }
 
         /**
-         * Run SAM 3 / SAM 2.1 point, box, or text prompt segmentation and apply to `selection`.
+         * Run SAM 3 / SAM 2.1 point, box, or text prompt segmentation; returns the mask at the document's size.
          */
-        async runSamSegmentation(doc, compositePixels, selection, opts = {}) {
+        async runSamSegmentation(doc, compositePixels, opts = {}) {
             const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
             let op = 'segment.points';
             const inputs = { imageDataUrl, model: opts.model || 'sam3' };
@@ -175,7 +181,6 @@
             if (decoded.width !== doc.width || decoded.height !== doc.height) {
                 mask8 = resizeMaskData(mask8, decoded.width, decoded.height, doc.width, doc.height);
             }
-            selection.applyIncoming(mask8, opts.booleanMode || 'replace');
             return { mask8, score: res.score ?? 1 };
         }
 
@@ -194,10 +199,16 @@
         }
 
         /**
-         * Remove Background (`background.remove` + optional `matte.refine`), attaching a non-destructive layer mask!
+         * Remove Background (`background.remove` + optional `matte.refine`), attaching a non-destructive layer mask.
+         * The service sees the active layer alone, at its place on the canvas.
          */
-        async removeBackground(doc, compositePixels, opts = {}) {
-            const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
+        async removeBackground(doc, opts = {}) {
+            const { width, height } = doc;
+            const source = doc.getActiveLayer();
+            if (!source?.pixels) throw new Error('Choose a layer with pixels first');
+            const alone = compositeStack(
+                [{ ...source, mask: null, opacity: 1, blendMode: 'normal', clipToBelow: false, visible: true }], width, height);
+            const imageDataUrl = rgbaToPngDataUrl(alone, width, height);
             const res = await this._invokeOp('background.remove', {
                 imageDataUrl,
                 model: opts.model || 'birefnet-lite',
@@ -210,18 +221,12 @@
 
             const decoded = await decodeImageSrcToRgba(maskSrc);
             let mask8 = extractMaskFromDecodedRgba(decoded.pixels, decoded.width, decoded.height);
-            const target = doc.getActiveLayer();
-            if (!target) return null;
-
-            const lw = target.width || doc.width;
-            const lh = target.height || doc.height;
-            if (decoded.width !== lw || decoded.height !== lh) {
-                mask8 = resizeMaskData(mask8, decoded.width, decoded.height, lw, lh);
+            if (decoded.width !== width || decoded.height !== height) {
+                mask8 = resizeMaskData(mask8, decoded.width, decoded.height, width, height);
             }
-            const layerMask = createLayerMask(lw, lh, 255);
-            layerMask.data.set(mask8);
-            target.mask = layerMask;
-            return layerMask;
+            const target = commitTo(doc, opts).findLayer(source.id);
+            if (!target) throw new Error('the layer is gone');
+            return new Selection.SelectionMask(width, height, mask8).toLayerMask(target);
         }
 
         /**
@@ -240,16 +245,17 @@
             const imgSrc = res.imageDataUrl || (res.imagePath ? (window.sanitizePath ? window.sanitizePath(res.imagePath) : res.imagePath) : null);
             if (!imgSrc) throw new Error('Upscale returned no image');
             const decoded = await decodeImageSrcToRgba(imgSrc);
-            doc.width = decoded.width;
-            doc.height = decoded.height;
+            const target = commitTo(doc, opts);
+            target.width = decoded.width;
+            target.height = decoded.height;
             const layer = createRasterLayer({
                 name: `Upscaled (${decoded.width}×${decoded.height})`,
                 width: decoded.width,
                 height: decoded.height,
                 pixels: decoded.pixels,
             });
-            doc.layers = [layer];
-            doc.activeLayerId = layer.id;
+            target.layers = [layer];
+            target.activeLayerId = layer.id;
             return layer;
         }
 
@@ -262,7 +268,8 @@
                 imageDataUrl,
                 sourcePath: opts.sourcePath || doc.sourcePath || null,
                 strength: opts.strength ?? 1,
-                fidelity: opts.fidelity ?? 0.7,
+                // Only the face model has it; the enhancers refuse inputs they do not know
+                ...(op === 'face.restore' ? { fidelity: opts.fidelity ?? 0.7 } : {}),
                 model: opts.model || '',
             }, opts.onProgress);
 
@@ -280,7 +287,7 @@
                 opacity: opts.opacity ?? 1,
                 pixels,
             });
-            doc.addLayer(layer);
+            commitTo(doc, opts).addLayer(layer, false); // the picture already holds every layer: it goes on top
             return layer;
         }
 
@@ -306,14 +313,12 @@
                 ? decoded.pixels
                 : resizePixels(decoded.pixels, decoded.width, decoded.height, doc.width, doc.height, 'lanczos');
 
-            const layer = createRasterLayer({
-                name: 'Inpainted',
-                width: doc.width,
-                height: doc.height,
-                pixels,
-            });
-            doc.addLayer(layer);
-            selection.clear();
+            // Keep only the repaired area (the service works a few pixels past the mask), so the layers below stay in use
+            const area = selection.clone();
+            area.expand(12);
+            area.feather(2);
+            const layer = Clipboard.layerFromClip(Clipboard.copyFromPixels(pixels, doc.width, doc.height, area), { name: 'Inpainted' });
+            commitTo(doc, opts).addLayer(layer, false);
             return layer;
         }
 
@@ -337,12 +342,11 @@
             if (decoded.width !== doc.width || decoded.height !== doc.height) {
                 depth8 = resizeMaskData(depth8, decoded.width, decoded.height, doc.width, doc.height);
             }
-            doc.liveAdjustments.depthMap = depth8;
-            doc.liveAdjustments.blurMode = 'bokeh';
-            doc.liveAdjustments.blurFocus = opts.focusDepth ?? 0.7;
-            if ((doc.liveAdjustments.blur || 0) < 2) {
-                doc.liveAdjustments.blur = opts.blur ?? 6;
-            }
+            const adjustments = commitTo(doc, opts).liveAdjustments;
+            adjustments.depthMap = depth8;
+            adjustments.blurMode = 'bokeh';
+            adjustments.blurFocus = opts.focusDepth ?? 0.7;
+            if ((adjustments.blur || 0) < 2) adjustments.blur = opts.blur ?? 6;
             return depth8;
         }
     }

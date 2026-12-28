@@ -31,6 +31,12 @@
     ];
 
     let _nextLayerId = 1;
+    /** Keep an opened project's ids from colliding with the ones given out next. */
+    function reserveLayerId(id) {
+        const used = Number(/_(\d+)$/.exec(String(id || ''))?.[1]);
+        if (Number.isSafeInteger(used) && used >= _nextLayerId) _nextLayerId = used + 1;
+    }
+
     function nextLayerId(prefix = 'layer') {
         return `${prefix}_${_nextLayerId++}`;
     }
@@ -373,7 +379,7 @@
             locked: !!opts.locked,
             clipToBelow: !!opts.clipToBelow,
             expanded: opts.expanded !== false,
-            children: Array.isArray(opts.children) ? opts.children.map(cloneLayer) : [],
+            children: Array.isArray(opts.children) ? opts.children.map(child => cloneLayer(child)) : [],
             mask: opts.mask ? cloneMask(opts.mask) : null,
         };
     }
@@ -572,12 +578,45 @@
         return { width, height, data, enabled: true, inverted: false };
     }
 
-    function cloneMask(mask) {
+    function sameBytes(a, b) {
+        if (a.byteLength !== b.byteLength) return false;
+        const aligned = a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0;
+        const words = aligned ? a.byteLength >> 2 : 0;
+        const wa = new Uint32Array(a.buffer, aligned ? a.byteOffset : 0, words);
+        const wb = new Uint32Array(b.buffer, aligned ? b.byteOffset : 0, words);
+        for (let i = 0; i < words; i++) if (wa[i] !== wb[i]) return false;
+        const ba = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+        const bb = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+        for (let i = words * 4; i < ba.length; i++) if (ba[i] !== bb[i]) return false;
+        return true;
+    }
+
+    /**
+     * Copy a typed array, or return `previous` when it already holds the same values. `previous` must come from
+     * an undo snapshot, which nothing writes to.
+     */
+    function copyOrShare(array, previous = null) {
+        if (previous && previous.constructor === array.constructor && sameBytes(array, previous)) return previous;
+        return array.slice();
+    }
+
+    /** Copy adjustment parameters; pixel-sized arrays stay typed arrays, a LUT is never edited so it is shared. */
+    function cloneParams(params, previous = null) {
+        const plain = {}, special = {};
+        for (const [key, value] of Object.entries(params)) {
+            if (ArrayBuffer.isView(value)) special[key] = copyOrShare(value, previous?.[key]);
+            else if (key === 'lut') special[key] = value;
+            else plain[key] = value;
+        }
+        return Object.assign(JSON.parse(JSON.stringify(plain)), special);
+    }
+
+    function cloneMask(mask, previous = null) {
         if (!mask) return null;
         return {
             width: mask.width,
             height: mask.height,
-            data: new Uint8Array(mask.data),
+            data: copyOrShare(mask.data, previous?.data),
             enabled: mask.enabled !== false,
             inverted: !!mask.inverted,
         };
@@ -651,20 +690,20 @@
     }
 
     // ── Cloning & Rasterizing ───────────────────────────────────────────────
-    function cloneLayer(layer, newIds = false) {
+    /** `previous` is the same layer in the last undo snapshot, whose unchanged arrays can be shared. */
+    function cloneLayer(layer, newIds = false, previous = null) {
         const copy = {
             ...layer,
             id: newIds ? nextLayerId(layer.type) : layer.id,
-            mask: cloneMask(layer.mask),
+            mask: cloneMask(layer.mask, previous?.mask),
         };
-        if (layer.pixels) copy.pixels = new Uint8ClampedArray(layer.pixels);
-        if (layer.params) copy.params = JSON.parse(JSON.stringify(layer.params));
-        if (layer.params && layer.params?.lut) copy.params.lut = layer.params.lut;
-        if (layer.params && layer.params?.liquifyMesh) copy.params.liquifyMesh = new Float32Array(layer.params.liquifyMesh);
-        if (layer.params && layer.params?.depthMap) copy.params.depthMap = new Uint8Array(layer.params.depthMap);
+        if (layer.pixels) copy.pixels = copyOrShare(layer.pixels, previous?.pixels);
+        if (layer.params) copy.params = cloneParams(layer.params, previous?.params);
         if (layer.textMeta) copy.textMeta = { ...layer.textMeta };
         if (layer.shapeMeta) copy.shapeMeta = { ...layer.shapeMeta };
-        if (layer.children) copy.children = layer.children.map(ch => cloneLayer(ch, newIds));
+        if (layer.children) {
+            copy.children = layer.children.map(ch => cloneLayer(ch, newIds, previous?.children?.find(p => p.id === ch.id)));
+        }
         return copy;
     }
 
@@ -705,10 +744,22 @@
         const endX = Math.min(docW, srcX + srcW);
         const endY = Math.min(docH, srcY + srcH);
 
+        // Nearly every pixel of a photo is opaque and only needs copying, four bytes at once
+        const plain = mode === 'normal' && opacity === 1 && !mask && !clipAlpha && srcPixels.byteOffset % 4 === 0 && dst.byteOffset % 4 === 0;
+        const src32 = plain ? new Uint32Array(srcPixels.buffer, srcPixels.byteOffset, srcW * srcH) : null;
+        const dst32 = plain ? new Uint32Array(dst.buffer, dst.byteOffset, docW * docH) : null;
+
         for (let dy = startY; dy < endY; dy++) {
             const ly = dy - srcY;
             for (let dx = startX; dx < endX; dx++) {
                 const lx = dx - srcX;
+                if (plain) {
+                    const s = src32[ly * srcW + lx];
+                    const alpha = s >>> 24;
+                    if (alpha === 0) continue;
+                    const d = dy * docW + dx;
+                    if (alpha === 255 || dst32[d] >>> 24 === 0) { dst32[d] = s; continue; }
+                }
                 const sIdx = (ly * srcW + lx) * 4;
                 let sa = (srcPixels[sIdx + 3] / 255) * opacity;
                 if (sa <= 0) continue;
@@ -789,6 +840,8 @@
 
         let baseClipAlpha = null;
         let baseLayerBuffer = null;
+        // What a clipped layer needs from the one below it is only worked out when there is a clipped layer above
+        const clippedAbove = i => layers.slice(i + 1).some(l => l && l.visible !== false && l.clipToBelow);
 
         for (let i = 0; i < layers.length; i++) {
             const layer = layers[i];
@@ -804,7 +857,7 @@
                     mask: layer.mask,
                     clipAlpha,
                 });
-                if (!layer.clipToBelow) {
+                if (!layer.clipToBelow && clippedAbove(i)) {
                     baseClipAlpha = new Uint8Array(docW * docH);
                     for (let p = 0; p < docW * docH; p++) baseClipAlpha[p] = groupBuf[p * 4 + 3];
                     baseLayerBuffer = groupBuf;
@@ -829,7 +882,7 @@
                     mask: layer.mask,
                     clipAlpha,
                 });
-                if (!layer.clipToBelow) {
+                if (!layer.clipToBelow && clippedAbove(i)) {
                     baseClipAlpha = computeLayerDocAlpha(layer, docW, docH);
                     baseLayerBuffer = new Uint8ClampedArray(dst);
                 }
@@ -841,6 +894,7 @@
     return {
         BLEND_MODES,
         nextLayerId,
+        reserveLayerId,
         blendChannel,
         blendRgb,
         defaultAdjustmentParams,
@@ -858,6 +912,8 @@
         paintLayerMask,
         featherLayerMask,
         maskAlphaAt,
+        copyOrShare,
+        cloneParams,
         cloneLayer,
         rasterizeLayer,
         compositeLayerPixelsOnto,

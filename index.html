@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: http: https:; media-src 'self' file:; object-src 'none'; base-uri 'none'">
-  <!-- v0.10.0 -->
+  <!-- v0.11.0 -->
   <title>Vault Photos</title>
+  <link rel="icon" href="assets/logo-64.png">
   <link rel="stylesheet" href="renderer/app.css">
   <link rel="stylesheet" href="renderer/editor/editor.css">
   <script defer src="renderer/i18n.js"></script>
@@ -23,6 +24,7 @@
   <script defer src="renderer/editor/presets.js"></script>
   <script defer src="renderer/editor/histogram.js"></script>
   <script defer src="renderer/editor/selection.js"></script>
+  <script defer src="renderer/editor/clipboard.js"></script>
   <script defer src="renderer/editor/shaders/tonal-color.js"></script>
   <script defer src="renderer/editor/shaders/detail-blur.js"></script>
   <script defer src="renderer/editor/shaders/warp-stylize.js"></script>
@@ -32,11 +34,13 @@
   <script defer src="renderer/editor/tools/transform-annotate.js"></script>
   <script defer src="renderer/editor/tools/ai-tools.js"></script>
   <script defer src="renderer/editor/dialogs.js"></script>
+  <script defer src="renderer/editor/menu.js"></script>
+  <script defer src="renderer/editor/commands.js"></script>
   <script defer src="renderer/photo-editor.js"></script>
 </head>
 <body>
   <nav class="app-rail" aria-label="App">
-    <span class="app-rail__brand" aria-hidden="true" title="Vault Photos">V</span>
+    <img class="app-rail__brand" src="assets/logo-64.png" alt="" title="Vault Photos">
     <button id="navigation-drawer" class="rail-btn" aria-controls="pl-side" aria-expanded="true" title="Navigation" aria-label="Navigation"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12"/></svg></button>
     <span class="app-rail__drag"></span>
     <button id="content-mode" class="rail-btn rail-btn--chip" aria-label="Content: SFW" aria-haspopup="dialog">SFW</button>
@@ -53,7 +57,8 @@
       <button id="photo-editor-redo" class="rail-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
       <button id="photo-editor-save" class="rail-btn rail-btn--primary" title="Save copy (Ctrl+S)" aria-label="Save copy"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg></button>
       <span class="rail-divider" aria-hidden="true"></span>
-      <button class="photo-tool" data-tool="move" title="Move" aria-label="Move"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/><path d="M2 12h20"/><path d="M12 2v20"/></svg></button>
+      <button class="photo-tool" data-tool="move" title="Hand (H)" aria-label="Hand"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+      <button class="photo-tool" data-tool="move-layer" title="Move (V)" aria-label="Move"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/><path d="M2 12h20"/><path d="M12 2v20"/></svg></button>
       <button class="photo-tool" data-tool="fit-screen" title="Fit" aria-label="Fit"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>
       <button class="photo-tool" data-tool="select" title="Select" aria-label="Select"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/></svg></button>
       <button class="photo-tool" data-tool="crop" title="Crop" aria-label="Crop"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v16h16"/><path d="M18 22V6H2"/></svg></button>
@@ -141,6 +146,11 @@
           <button type="button" id="pe-act-new" class="pe-chip-btn">New</button>
           <button type="button" id="pe-act-open" class="pe-chip-btn">Open</button>
           <button type="button" id="pe-act-import-layer" class="pe-chip-btn">Import layer</button>
+        </div>
+        <span class="pe-topbar__sep" aria-hidden="true"></span>
+        <div class="pe-topbar__group">
+          <button type="button" id="pe-menu-edit" class="pe-chip-btn pe-menu-btn">Edit</button>
+          <button type="button" id="pe-menu-select" class="pe-chip-btn pe-menu-btn">Select</button>
         </div>
         <span class="pe-topbar__sep" aria-hidden="true"></span>
         <div class="pe-topbar__group">
