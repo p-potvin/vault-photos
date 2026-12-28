@@ -33,6 +33,10 @@
         Clipboard,
         Commands,
         Menu,
+        Modes,
+        Panel,
+        Paths,
+        Pen,
         Dialogs,
     } = VE;
 
@@ -88,7 +92,7 @@
     let aiBusy = false;
 
     // Active sub-tool modes
-    let selectMode = 'rect'; // rect | ellipse | lasso | wand | smart | brush
+    let selectMode = 'rect'; // rect | ellipse | lasso | object | wand | smart | brush
     let selectBoolean = 'replace'; // replace | add | subtract | intersect
     let selectTolerance = 28;
     let selectContiguous = true;
@@ -96,6 +100,10 @@
     let selectDrag = null;      // the marquee, lasso, selection-brush or outline drag under way
     let moveDrag = null;        // the layer or pixel move under way
     let lastMove = null;        // the finished move that the next one may continue
+    let mode = null;            // Free Transform, Select and Mask… until it is applied or cancelled (editor/modes.js)
+    let holding = false;        // the pointer is down in a mode or with the pen
+    let aiPicture = null;       // { key, image }: the picture as the AI service got it, while the document is the same
+    let foundObjects = null;    // { key, items }: what "Find objects" found in that picture
     let overViewport = false;
     let spaceHeld = false;
 
@@ -151,6 +159,7 @@
         markup: { name: 'Arrow', hint: 'Drag to draw an arrow.' },
         text: { name: 'Text', hint: 'Click where the text goes, type it, then press Enter.' },
         sample: { name: 'Sample color', hint: 'Click the photo to pick up a colour.' },
+        pen: { name: 'Pen', hint: 'Click for corners, drag for curves, click the first point to close. Ctrl moves points, Alt converts them.' },
         'ai-tools': { name: 'AI Vision', hint: 'Smart segmentation, background removal and restoration.' },
     };
 
@@ -220,6 +229,7 @@
         renderFrame = requestAnimationFrame(() => {
             renderFrame = 0;
             applyMoveDrag();
+            mode?.beforeRender?.();
             renderCanvas();
         });
     }
@@ -337,7 +347,7 @@
 
         if (selection && quickMask) {
             drawQuickMask(octx);
-        } else if (selection && selection.hasSelection()) {
+        } else if (selection && selection.hasSelection() && !mode?.hidesSelection) {
             const shift = selectDrag?.kind === 'outline' ? selectDrag : moveDrag?.session?.clip ? moveDrag : null;
             octx.save();
             if (shift) octx.translate(shift.dx || 0, shift.dy || 0);
@@ -345,7 +355,12 @@
             octx.restore();
         }
 
-        if (selectDrag) {
+        const holder = canvasHolder();
+        if (holder) {
+            octx.save();
+            holder.draw(octx, px, antsPhase);
+            octx.restore();
+        } else if (selectDrag) {
             octx.save();
             drawSelectDrag(octx, px);
             octx.restore();
@@ -427,6 +442,7 @@
     // ── History Helpers ─────────────────────────────────────────────────────
     function pushHistory(label = 'Edit', opts = {}) {
         if (!doc) return;
+        if (mode) endMode(true);    // something else is about to change the document
         history.push({ doc, selection: ensureSelection() }, label, opts);
         syncHistoryUi();
     }
@@ -454,21 +470,23 @@
         syncInputsFromDoc();
         syncLayerPropsUi();
         dragStart = dragCur = null;
+        refreshPenPanel();
         renderCanvas();
         if (sizeBefore.w !== doc.width || sizeBefore.h !== doc.height) fitImageToScreen();
         syncHistoryUi();
     }
 
-    const gestureActive = () => dragging || !!selectDrag || !!moveDrag;
+    const gestureActive = () => dragging || holding || !!selectDrag || !!moveDrag;
 
     function undo() {
         if (gestureActive()) return;
+        if (mode) { endMode(false); return; }
         if (!history.canUndo()) { if (window.showToast) window.showToast('Nothing to undo', 'info'); return; }
         restoreState(history.undo({ doc, selection: ensureSelection() }));
     }
 
     function redo() {
-        if (gestureActive()) return;
+        if (gestureActive() || mode) return;
         if (!history.canRedo()) { if (window.showToast) window.showToast('Nothing to redo', 'info'); return; }
         restoreState(history.redo({ doc, selection: ensureSelection() }));
     }
@@ -481,6 +499,8 @@
     /** Start working on another document, with a history of its own. */
     function openDocument(nextDoc, original, label = 'Open') {
         docSession++;
+        mode = null;
+        pen.finish();
         doc = nextDoc;
         originalBasePixels = original;
         originalBaseSize = { width: doc.width, height: doc.height };
@@ -492,6 +512,7 @@
         commands.forgetSelection();
         resetHistory(label);
         syncInputsFromDoc();
+        setActiveTool(currentTool);
         renderCanvas();
         fitImageToScreen();
     }
@@ -530,6 +551,133 @@
         const dirty = el('photo-editor-dirty');
         if (dirty) dirty.hidden = !isDirty();
         renderHistoryList();
+        renderSavedList();
+    }
+
+    // ── Saved selections and paths ──────────────────────────────────────────
+    const SAVED_ICONS = {
+        selection: '<rect x="2" y="2" width="12" height="12" stroke-dasharray="2.5 2"/>',
+        path: '<path d="M4 12C4 7 7 4 12 4"/><rect x="2.5" y="10.5" width="3" height="3"/><rect x="10.5" y="2.5" width="3" height="3"/>',
+    };
+
+    function renderSavedList() {
+        const list = el('photo-editor-saved-list');
+        if (!list) return;
+        const { channels = [], paths = [] } = doc || {};
+        el('photo-editor-saved').hidden = !channels.length && !paths.length;
+        const row = (kind, item, title, use, remove) => {
+            const li = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'editor-saved__load';
+            button.title = title;
+            button.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">${SAVED_ICONS[kind]}</svg>`;
+            const name = document.createElement('span');
+            name.textContent = item.name;
+            button.append(name);
+            if (kind === 'path') button.setAttribute('aria-pressed', String(currentTool === 'pen' && doc.activePathId === item.id));
+            button.addEventListener('click', use);
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.textContent = '×';
+            del.title = 'Delete';
+            del.setAttribute('aria-label', `Delete ${item.name}`);
+            del.addEventListener('click', remove);
+            li.append(button, del);
+            return li;
+        };
+        list.replaceChildren(
+            ...channels.map(channel => row('selection', channel, 'Load this selection (Shift adds, Alt subtracts)', event => {
+                commands.loadChannel(channel.id, booleanMode(event, 'replace'));
+            }, () => {
+                pushHistory('Delete selection');
+                doc.channels = doc.channels.filter(item => item.id !== channel.id);
+                savedChanged();
+            })),
+            ...paths.map(path => row('path', path, 'Edit this path with the pen', () => {
+                pen.finish();
+                usePath(path.id);
+                setActiveTool('pen');
+            }, () => {
+                pushHistory('Delete path');
+                doc.paths = doc.paths.filter(item => item.id !== path.id);
+                savedChanged();
+            })),
+        );
+    }
+
+    function refreshPenPanel() {
+        if (currentTool !== 'pen' || mode) return;
+        setToolOptions('');
+        pen.panel(toolOptionsHost());
+    }
+
+    function savedChanged() {
+        renderSavedList();
+        refreshPenPanel();
+        renderOverlay();
+    }
+
+    function usePath(id) {
+        doc.activePathId = id;
+        savedChanged();
+    }
+
+    // ── Modes: Free Transform, Select and Mask, Color Range ─────────────────
+    /** Who gets the pointer and draws over the photo instead of the current tool. */
+    const canvasHolder = () => mode || (currentTool === 'pen' ? pen : null);
+
+    function setCursor(cursor) {
+        const c = getCanvas();
+        if (!c) return;
+        c.style.cursor = cursor;
+        c.parentElement.style.cursor = mode ? cursor : '';
+    }
+
+    const KEEPS_MODE = '.editor-viewport, #photo-editor-tool-options, .editor-caption, .editor-dock__title, .editor-dock__hint, ' +
+        '#photo-editor-undo, #photo-editor-redo, #photo-editor-panels, #photo-editor-strip, [data-tool="fit-screen"]';
+    const NEEDS_SELECTION = ['transformSelection', 'selectAndMask'];
+    function openMode(name) {
+        if (!doc || gestureActive()) return;
+        if (mode) endMode(true);
+        if (quickMask) toggleQuickMask();
+        if (NEEDS_SELECTION.includes(name) && !ensureSelection().hasSelection()) {
+            if (window.showToast) window.showToast('Make a selection first', 'info');
+            return;
+        }
+        if (compareActive) el('pe-act-compare').click();
+        modes[name]();
+    }
+
+    function startMode(next) {
+        mode = next;
+        showModePanel();
+        setCursor(mode.cursor);
+        renderOverlay();
+    }
+
+    function showModePanel() {
+        el('photo-editor-tool-name').textContent = mode.name;
+        el('photo-editor-tool-hint').textContent = mode.hint;
+        for (const id of ['photo-editor-adjustments', 'photo-editor-effects', 'photo-editor-ai']) el(id).style.display = 'none';
+        document.querySelectorAll('#photo-editor-modal [data-options]').forEach(group => { group.hidden = true; });
+        setToolOptions('');
+        const host = toolOptionsHost();
+        mode.panel(host);
+        Panel.buttons(host, [
+            ['Apply', () => endMode(true), { accent: true, title: 'Enter' }],
+            ['Cancel', () => endMode(false), { title: 'Esc' }],
+        ]);
+    }
+
+    function endMode(apply) {
+        const ended = mode;
+        mode = null;
+        holding = false;
+        if (apply) ended.apply();
+        else ended.cancel();
+        setActiveTool(currentTool);
+        renderOverlay();
     }
 
     // ── Layers UI ───────────────────────────────────────────────────────────
@@ -851,9 +999,10 @@
         const cancelBtn = document.createElement('button');
         cancelBtn.type = 'button';
         cancelBtn.id = 'pe-ai-cancel';
+        cancelBtn.dataset.aiCancel = '';
         cancelBtn.className = 'pe-chip-btn';
         cancelBtn.textContent = 'Cancel';
-        cancelBtn.hidden = true;
+        cancelBtn.hidden = !aiBusy;
         cancelBtn.addEventListener('click', () => aiController.cancelActiveJob());
 
         const bgModelRow = document.createElement('label');
@@ -956,11 +1105,11 @@
             return doc;
         };
         const progress = el('pe-ai-progress');
-        const cancel = el('pe-ai-cancel');
         const setBusy = busy => {
+            getCanvas().parentElement.classList.toggle('is-working', busy);
+            document.querySelectorAll('[data-ai-cancel]').forEach(button => { button.hidden = !busy; });
             document.querySelectorAll('[data-ai-action]').forEach(button => { button.disabled = busy; });
             if (progress) { progress.hidden = !busy; progress.firstElementChild.style.width = busy ? '5%' : '0%'; }
-            if (cancel) cancel.hidden = !busy;
         };
         setBusy(true);
         try {
@@ -1089,67 +1238,85 @@
         const host = toolOptionsHost();
         if (!host) return;
 
-        const modeSel = document.createElement('select');
-        modeSel.setAttribute('aria-label', 'Selection mode');
-        for (const [val, lbl] of [['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['lasso', 'Lasso'], ['wand', 'Fuzzy wand'], ['smart', 'Smart select'], ['brush', 'Selection brush']]) {
-            modeSel.add(new Option(lbl, val));
-        }
-        modeSel.value = selectMode;
-        modeSel.addEventListener('change', () => { selectMode = modeSel.value; showSelectControls(); });
-
-        const boolSel = document.createElement('select');
-        boolSel.setAttribute('aria-label', 'Selection operation');
-        for (const [val, lbl] of [['replace', 'Replace'], ['add', 'Add'], ['subtract', 'Subtract'], ['intersect', 'Intersect']]) {
-            boolSel.add(new Option(lbl, val));
-        }
-        boolSel.value = selectBoolean;
-        boolSel.addEventListener('change', () => { selectBoolean = boolSel.value; });
-        host.append(modeSel, boolSel);
-
-        const slider = (text, label, min, max, value, set) => {
-            const row = document.createElement('label');
-            row.className = 'pe-control-row';
-            const span = document.createElement('span');
-            span.textContent = text;
-            const input = document.createElement('input');
-            input.type = 'range';
-            input.min = String(min);
-            input.max = String(max);
-            input.value = String(value);
-            input.setAttribute('aria-label', label);
-            input.addEventListener('input', () => set(Number(input.value)));
-            row.append(span, input);
-            host.append(row);
-        };
+        Panel.select(host, '', {
+            label: 'Selection mode', options: Object.entries(SELECT_LABELS), value: selectMode,
+            set: value => { selectMode = value; showSelectControls(); },
+        });
+        Panel.select(host, '', {
+            label: 'Selection operation', value: selectBoolean, set: value => { selectBoolean = value; },
+            options: [['replace', 'Replace'], ['add', 'Add'], ['subtract', 'Subtract'], ['intersect', 'Intersect']],
+        });
+        if (selectMode === 'object') showObjectControls(host);
         if (selectMode === 'wand' || selectMode === 'smart') {
-            slider('Tolerance', 'Selection tolerance', 1, 120, selectTolerance, v => { selectTolerance = v; });
+            Panel.slider(host, 'Tolerance', { label: 'Selection tolerance', min: 1, max: 120, value: selectTolerance, set: v => { selectTolerance = v; } });
         }
-        if (selectMode === 'wand') {
-            const row = document.createElement('label');
-            row.className = 'pe-control-row';
-            const span = document.createElement('span');
-            span.textContent = 'Contiguous';
-            const box = document.createElement('input');
-            box.type = 'checkbox';
-            box.checked = selectContiguous;
-            box.addEventListener('change', () => { selectContiguous = box.checked; });
-            row.append(span, box);
-            host.append(row);
-        }
-        if (selectMode === 'brush') slider('Size', 'Brush size', 1, 80, brushSize, v => { brushSize = v; });
-        else slider('Feather', 'Selection feather', 0, 50, selectFeather, v => { selectFeather = v; });
+        if (selectMode === 'wand') Panel.checkbox(host, 'Contiguous', { value: selectContiguous, set: v => { selectContiguous = v; } });
+        if (selectMode === 'brush') Panel.slider(host, 'Size', { label: 'Brush size', min: 1, max: 80, value: brushSize, set: v => { brushSize = v; } });
+        else Panel.slider(host, 'Feather', { label: 'Selection feather', max: 50, value: selectFeather, set: v => { selectFeather = v; } });
+        Panel.buttons(host, [
+            ['Invert', () => commands.run('inverse')], ['Clear', () => commands.run('deselect')], ['To mask', () => commands.run('to-mask')],
+            ['Select and Mask…', () => commands.run('select-and-mask')],
+        ]);
+    }
 
-        const row = document.createElement('div');
-        row.className = 'pe-chip-row';
-        for (const [label, command] of [['Invert', 'inverse'], ['Clear', 'deselect'], ['To mask', 'to-mask']]) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'pe-chip-btn';
-            button.textContent = label;
-            button.addEventListener('click', () => commands.run(command));
-            row.append(button);
-        }
-        host.append(row);
+    // ── Object selection (Vision) ───────────────────────────────────────────
+    const pictureKey = () => `${docSession}:${history.contentId}`;
+
+    /** The service remembers a picture it has seen, so it gets the very same one until the document changes. */
+    function pictureForAi() {
+        const key = pictureKey();
+        if (aiPicture?.key !== key) aiPicture = { key, image: aiController.prepareImage(visiblePixels(), doc.width, doc.height) };
+        return aiPicture.image;
+    }
+
+    /** `prompt` is a point or a box, as `runSamSegmentation` takes them. */
+    function selectObject(prompt, operation) {
+        return runAiAction('Object selection', async (commit, check) => {
+            const { mask8 } = await aiController.runSamSegmentation(doc, null, { ...prompt, image: pictureForAi() });
+            check();
+            if (!mask8.some(v => v >= 128)) throw new Error('no object was found there');
+            applyObject(SelectTools.removeSpecks(mask8, doc.width, doc.height), operation);
+        });
+    }
+
+    const applyObject = (mask, operation) =>
+        applySelection(SelMod.blurAlpha1D(mask, doc.width, doc.height, selectFeather), 'Object selection', operation);
+
+    /** A found object: its outline came with it, which is instant; only a detector without outlines needs a second call. */
+    function selectFound({ polygons, bbox }, operation) {
+        if (!polygons?.length) { selectObject({ box: bbox }, operation); return; }
+        // The detector's outline is a rough one: bring it to the edge in the photo
+        const radius = Math.max(4, Math.round(Math.max(doc.width, doc.height) / 160));
+        const rough = Paths.fillPolygons(polygons, doc.width, doc.height);
+        applyObject(SelectTools.removeSpecks(
+            SelMod.refineMask(rough, doc.width, doc.height, visiblePixels(), { radius, smooth: radius / 4 }), doc.width, doc.height), operation);
+    }
+
+    function findObjects() {
+        return runAiAction('Find objects', async (commit, check) => {
+            const items = await aiController.detectObjects(doc, null, { image: pictureForAi() });
+            check();
+            foundObjects = { key: pictureKey(), items };
+            if (currentTool === 'select' && selectMode === 'object' && !mode) showSelectControls();
+            if (!items.length) throw new Error('no object was found there');
+        });
+    }
+
+    function showObjectControls(host) {
+        Panel.note(host, 'Click an object, or drag a box around it.');
+        const [find, cancel] = Panel.buttons(host, [
+            ['Find objects', findObjects], ['Cancel', () => aiController.cancelActiveJob()],
+        ]).children;
+        find.dataset.aiAction = 'Find objects';
+        find.disabled = aiBusy;
+        cancel.dataset.aiCancel = '';
+        cancel.hidden = !aiBusy;
+        if (foundObjects?.key !== pictureKey() || !foundObjects.items.length) return;
+        const chips = Panel.buttons(host, foundObjects.items.map(item => [
+            item.label, event => selectFound(item, booleanMode(event, selectBoolean)),
+            { disabled: aiBusy, title: `${Math.round(item.confidence * 100)}%` },
+        ]));
+        for (const chip of chips.children) chip.dataset.aiAction = 'Object selection';
     }
 
     function showRetouchControls() {
@@ -1281,12 +1448,14 @@
     }
 
     const SELECT_LABELS = {
-        rect: 'Rectangle', ellipse: 'Ellipse', lasso: 'Lasso', wand: 'Fuzzy wand', smart: 'Smart select', brush: 'Selection brush',
+        rect: 'Rectangle', ellipse: 'Ellipse', lasso: 'Lasso', object: 'Object', wand: 'Fuzzy wand', smart: 'Smart select', brush: 'Selection brush',
     };
+    /** Shift adds, Alt subtracts, both together intersect. */
+    const booleanMode = (ev, otherwise) => (ev.shiftKey && ev.altKey ? 'intersect' : ev.shiftKey ? 'add' : ev.altKey ? 'subtract' : otherwise);
 
     function beginSelect(ev, pt) {
         const sel = ensureSelection();
-        const mode = ev.shiftKey && ev.altKey ? 'intersect' : ev.shiftKey ? 'add' : ev.altKey ? 'subtract' : selectBoolean;
+        const operation = booleanMode(ev, selectBoolean);
         if (selectMode === 'wand' || selectMode === 'smart') {
             if (pt.x < 0 || pt.y < 0 || pt.x >= doc.width || pt.y >= doc.height) return;
             const pixels = visiblePixels();
@@ -1297,12 +1466,12 @@
                 : SelMod.blurAlpha1D(SelectTools.quickSmartSelect(pixels, doc.width, doc.height, [pt], {
                     tolerance: selectTolerance,
                 }), doc.width, doc.height, selectFeather);
-            applySelection(mask, SELECT_LABELS[selectMode], mode);
+            applySelection(mask, SELECT_LABELS[selectMode], operation);
             return;
         }
-        const inside = mode === 'replace' && sel.hasSelection() && sel.alphaAt(pt.x, pt.y) >= 0.5;
+        const inside = operation === 'replace' && sel.hasSelection() && sel.alphaAt(pt.x, pt.y) >= 0.5;
         const kind = selectMode === 'brush' ? 'brush' : inside ? 'outline' : selectMode === 'lasso' ? 'lasso' : 'marquee';
-        selectDrag = { kind, mode, start: pt, cur: pt, points: [pt], shiftHeld: ev.shiftKey, altHeld: ev.altKey, dx: 0, dy: 0 };
+        selectDrag = { kind, mode: operation, start: pt, cur: pt, points: [pt], shiftHeld: ev.shiftKey, altHeld: ev.altKey, dx: 0, dy: 0 };
         renderOverlay();
     }
 
@@ -1338,6 +1507,14 @@
             return;
         }
         const travelled = Math.hypot(drag.cur.x - drag.start.x, drag.cur.y - drag.start.y) * zoom;
+        if (selectMode === 'object' && drag.kind === 'marquee' && (travelled >= 3 || drag.mode !== 'replace' || !selection.hasSelection())) {
+            const { x0, y0, x1, y1 } = marqueeBox(drag);
+            const inX = x => Math.min(w, Math.max(0, x)), inY = y => Math.min(h, Math.max(0, y));
+            selectObject(travelled < 3 ? { points: [[inX(drag.cur.x), inY(drag.cur.y)]] }
+                : { box: [inX(Math.min(x0, x1)), inY(Math.min(y0, y1)), inX(Math.max(x0, x1)), inY(Math.max(y0, y1))] }, drag.mode);
+            renderOverlay();
+            return;
+        }
         if (travelled < 3) {
             // A click: outside or inside, it drops the selection
             renderOverlay();
@@ -1473,8 +1650,14 @@
         if (!doc) return;
         const pt = canvasPoint(ev);
 
-        if (currentTool === 'move' || spaceHeld || ev.button === 1) {
+        if ((currentTool === 'move' && !mode) || spaceHeld || ev.button === 1) {
             panStart = { x: ev.clientX - panOffset.x, y: ev.clientY - panOffset.y };
+            return;
+        }
+        const holder = canvasHolder();
+        if (holder) {
+            holding = true;
+            holder.down?.(ev, pt);
             return;
         }
 
@@ -1612,6 +1795,13 @@
             applyCanvasTransform();
             return;
         }
+        const holder = doc && canvasHolder();
+        if (holder) {
+            const pt = canvasPoint(ev);
+            if (holding || holder === pen) holder.move?.(ev, pt);
+            else if (overViewport && holder.hover) setCursor(holder.hover(pt));
+            return;
+        }
         if (!doc || !gestureActive()) return;
         const pt = canvasPoint(ev);
         if (selectDrag) { continueSelect(ev, pt); return; }
@@ -1633,6 +1823,7 @@
     function onPointerUp() {
         if (panStart) { panStart = null; return; }
         if (!doc) return;
+        if (holding) { holding = false; canvasHolder()?.up?.(); return; }
         if (selectDrag) { finishSelect(); return; }
         if (moveDrag) { finishMove(); return; }
         if (!dragging) return;
@@ -1668,7 +1859,8 @@
     /** Esc, or the system taking the pointer away: put things back as they were before the drag. */
     function cancelGesture() {
         const recorded = moveDrag?.session || (dragging && (currentTool === 'draw' || (currentTool === 'retouch' && retouchMode !== 'gradient')));
-        dragging = false;
+        if (holding) canvasHolder()?.up?.();
+        dragging = holding = false;
         panStart = dragStart = dragCur = selectDrag = moveDrag = lastDrawnPt = cloneSnapshot = null;
         if (recorded) dropLastHistory();
         else renderOverlay();
@@ -1814,6 +2006,7 @@
         const { data } = context.getImageData(0, 0, c.width, c.height);
         if (!doc || session !== docSession) return;
         pushHistory(label);
+        doc.resizeSaved(c.width, c.height);
         doc.width = c.width;
         doc.height = c.height;
         doc.layers = [Layers.createRasterLayer({ name: label, width: c.width, height: c.height, pixels: data })];
@@ -1874,6 +2067,7 @@
     }
 
     function setActiveTool(tool) {
+        if (mode) endMode(true);
         if (tool === 'rotate') {
             if (!doc) return;
             pushHistory('Rotate');
@@ -1918,6 +2112,7 @@
         }
 
         if (gestureActive()) cancelGesture();
+        if (currentTool === 'pen' && tool !== 'pen') pen.finish();
         currentTool = tool;
         dragStart = dragCur = null;
         const info = TOOL_INFO[tool] || { name: tool, hint: '' };
@@ -1952,8 +2147,10 @@
             group.hidden = !group.dataset.options.split(' ').includes(tool);
         });
 
-        const c = getCanvas();
-        if (c) c.style.cursor = { move: 'grab', 'move-layer': 'move', crop: 'crosshair', select: 'crosshair', draw: 'crosshair', retouch: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair' }[tool] || 'default';
+        setCursor({
+            move: 'grab', 'move-layer': 'move', crop: 'crosshair', select: 'crosshair', draw: 'crosshair', pen: 'crosshair',
+            retouch: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair',
+        }[tool] || 'default');
 
         if (tool === 'crop') showCropControls();
         else if (tool === 'select') showSelectControls();
@@ -1961,12 +2158,16 @@
         else if (tool === 'draw') showBrushControls('Brush');
         else if (tool === 'markup') showBrushControls('Arrow');
         else if (tool === 'text') showBrushControls('Text color/size');
+        else if (tool === 'pen') refreshPenPanel();
         else setToolOptions('');
+        renderSavedList();
+        renderOverlay();
     }
 
     // ── Save & Document Actions ─────────────────────────────────────────────
     async function saveImage() {
         if (!doc) return false;
+        if (mode) endMode(true);
         const item = currentPhotos[currentPhotoIndex];
         try {
             const res = await window.electronAPI.saveEditedImage({
@@ -2015,6 +2216,7 @@
 
     async function handleExport(projectOnly = false) {
         if (!doc || !window.electronAPI?.editorExportDialog) return;
+        if (mode) endMode(true);
         try {
             const opts = projectOnly ? { format: 'vpdoc', quality: 100, bitDepth: 8, embedIcc: true } : await Dialogs.showExportDialog(doc);
             if (!opts) return;
@@ -2047,6 +2249,7 @@
     }
 
     function confirmLeave(action) {
+        if (mode) endMode(true);
         if (!isDirty()) return Promise.resolve(true);
         return new Promise(resolve => {
             const dialog = document.createElement('dialog');
@@ -2138,7 +2341,42 @@
         aiFill: () => runAiAction('Inpaint selection', inpaintSelection),
         isQuickMask: () => quickMask,
         toggleQuickMask,
+        openMode,
+        savedChanged,
         toast: (message, type) => { if (window.showToast) window.showToast(message, type); },
+    });
+
+    const modes = Modes.createModes({
+        getDoc: () => doc,
+        getSelection: ensureSelection,
+        start: startMode,
+        isRunning: candidate => mode === candidate,
+        showPanel: () => { if (mode) showModePanel(); },
+        pushHistory,
+        undoStep: dropLastHistory,
+        /** Take the step back that a mode recorded, when it changed nothing. */
+        forgetStep: () => { history.dropLast(); syncHistoryUi(); },
+        px: () => 1 / Math.max(1e-4, zoom),
+        render: renderCanvas,
+        requestRender,
+        renderOverlay,
+        selectionChanged,
+        visiblePixels,
+        runAiAction,
+        ai: aiController,
+        toast: (message, type) => { if (window.showToast) window.showToast(message, type); },
+    });
+
+    const pen = Pen.createPen({
+        getDoc: () => doc,
+        getSelection: () => selection,
+        pushHistory,
+        stepId: () => history.snapshotId,
+        pathsChanged: savedChanged,
+        renderOverlay,
+        px: () => 1 / Math.max(1e-4, zoom),
+        usePath,
+        runCommand: id => commands.run(id),
     });
 
     const selectWith = (first, second = first) => () => {
@@ -2162,6 +2400,7 @@
         l: selectWith('lasso'),
         w: selectWith('wand', 'smart'),
         b: () => setActiveTool('draw'),
+        p: () => setActiveTool('pen'),
         c: () => setActiveTool('crop'),
         t: () => setActiveTool('text'),
         i: () => setActiveTool('sample'),
@@ -2181,6 +2420,11 @@
         const inList = focused?.tagName === 'SELECT';
         if (typing && !(inList && chord)) return false;
         if (e.key === ' ' && overViewport) { spaceHeld = true; return true; }
+        if (mode) {
+            if (ARROWS[e.key] && ['INPUT', 'SELECT'].includes(focused?.tagName)) return false;
+            return !!mode.key?.(e);
+        }
+        if (currentTool === 'pen' && pen.key(e)) return true;
         if (ARROWS[e.key]) {
             if (chord || ['INPUT', 'SELECT'].includes(focused?.tagName)) return false;
             const step = e.shiftKey ? 10 : 1;
@@ -2447,6 +2691,13 @@
             window.addEventListener('pointercancel', () => { draggingCurveIdx = -1; });
         }
 
+        // Using anything else in the editor applies the mode first, so that it starts from the finished picture
+        for (const type of ['pointerdown', 'click']) {
+            el('photo-editor-modal').addEventListener(type, event => {
+                if (mode && !event.target.closest(KEEPS_MODE)) endMode(true);
+            }, true);
+        }
+
         // Canvas pointer events & drag-and-drop
         const c = getCanvas();
         if (c) {
@@ -2458,14 +2709,14 @@
             });
             const viewport = c.parentElement;
             viewport.addEventListener('pointerdown', event => {
-                const fromOutside = ['move', 'move-layer', 'select', 'crop'].includes(currentTool) || event.button === 1;
+                const fromOutside = ['move', 'move-layer', 'select', 'crop', 'pen'].includes(currentTool) || mode || event.button === 1;
                 if (event.button > 1 || event.target !== viewport || !fromOutside || !doc) return;
                 event.preventDefault();
                 viewport.setPointerCapture(event.pointerId);
                 onPointerDown(event);
             });
             viewport.addEventListener('contextmenu', event => {
-                if (!doc || currentTool !== 'select') return;
+                if (!doc || mode || currentTool !== 'select') return;
                 event.preventDefault();
                 Menu.openMenu(commands.contextMenu(), {
                     x: event.clientX, y: event.clientY, label: 'Selection', container: el('photo-editor-modal'),
@@ -2617,6 +2868,20 @@
             const focused = document.activeElement;
             const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(focused?.tagName) &&
                 !['range', 'color', 'checkbox'].includes(focused?.type);
+            const onButton = focused?.matches('#photo-editor-tool-options button:focus-visible');
+            if (mode && (e.key === 'Escape' || (e.key === 'Enter' && !onButton))) {
+                e.stopPropagation();
+                e.preventDefault();
+                // Enter in a field takes its number first; the next one applies
+                if (e.key === 'Enter' && typing) focused.blur();
+                else endMode(e.key === 'Enter');
+                return;
+            }
+            if (currentTool === 'pen' && e.key === 'Escape' && !typing && pen.key(e)) {
+                e.stopPropagation();
+                e.preventDefault();
+                return;
+            }
             if (e.key === 'Escape') {
                 if (typing) return;
                 e.stopPropagation();

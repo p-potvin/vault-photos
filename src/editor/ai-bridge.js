@@ -293,12 +293,13 @@ class AiBridge {
                 serviceInputs.image = stagedImagePath;
             }
 
-            if (rawInputs.maskDataUrl) {
-                const parsedMask = parseDataUrlPng(rawInputs.maskDataUrl);
-                if (!parsedMask) throw new Error('Invalid maskDataUrl');
-                const maskPath = path.join(jobDir, `mask.${parsedMask.ext}`);
-                await fs.writeFile(maskPath, parsedMask.buffer);
-                serviceInputs.mask = maskPath;
+            for (const kind of ['mask', 'trimap']) {
+                const dataUrl = rawInputs[`${kind}DataUrl`];
+                if (!dataUrl) continue;
+                const parsed = parseDataUrlPng(dataUrl);
+                if (!parsed) throw new Error(`Invalid ${kind}DataUrl`);
+                serviceInputs[kind] = path.join(jobDir, `${kind}.${parsed.ext}`);
+                await fs.writeFile(serviceInputs[kind], parsed.buffer);
             }
 
             // Copy scalar/structured inputs supported by vision/upscale ops (aligned to server.py contract)
@@ -340,7 +341,7 @@ class AiBridge {
                 serviceInputs.session_id = this.embeddingCache.get(imageHash);
             }
 
-            const cacheKey = imageHash && !rawInputs.maskDataUrl
+            const cacheKey = imageHash && !rawInputs.maskDataUrl && !rawInputs.trimapDataUrl
                 ? `${op}:${imageHash}:${JSON.stringify({ ...serviceInputs, image: undefined })}`
                 : null;
             if (cacheKey && this.resultCache.has(cacheKey)) {

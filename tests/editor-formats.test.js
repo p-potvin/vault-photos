@@ -1133,3 +1133,35 @@ test('ICC color profile conversion (sRGB <-> Display P3 <-> Adobe RGB), soft-pro
         `Round-trip Adobe RGB -> sRGB hdrFloatData should recover [1,0,0], got ${Array.from(hdrColorDoc.hdrFloatData)}`
     );
 });
+
+test('a project file brings back everything the editor put in it', async () => {
+    const { EditorDocument } = require('../renderer/editor/document');
+    const Layers = require('../renderer/editor/layers');
+    const { readVpdocDocument, writeVpdocDocument } = require('../src/editor/formats/vpdoc');
+    const { readPsdDocument, writePsdDocument } = require('../src/editor/formats/psd');
+    const pixels = () => new Uint8ClampedArray(8 * 8 * 4).fill(200);
+    const size = { width: 8, height: 8 };
+    const doc = new EditorDocument({ ...size, background: 'white', name: 'My photo', dpi: 300 });
+    const photo = Layers.createRasterLayer({ name: 'Masked', ...size, pixels: pixels(), opacity: 0.5, blendMode: 'multiply' });
+    Object.assign(photo, { x: -3, clipToBelow: true, mask: Layers.createLayerMask(8, 8) });
+    photo.mask.data.fill(9, 0, 20);
+    photo.mask.enabled = false;
+    const lut = { size: 2, data: new Float32Array(24).fill(0.25) };
+    const adjustment = Layers.createAdjustmentLayer({ name: 'Adjust', params: { exposure: 20, lut } });
+    adjustment.mask = Layers.createLayerMask(8, 8);
+    adjustment.mask.data.fill(3, 0, 9);
+    const text = Layers.createTextLayer({ name: 'T', ...size, pixels: pixels(), textMeta: { text: 'hey', fontSize: 33, color: '#123456' } });
+    const shape = Layers.createShapeLayer({ name: 'S', ...size, pixels: pixels(), shapeMeta: { kind: 'ellipse', x1: 1, y1: 1, x2: 6, y2: 6 } });
+    doc.layers.push(photo, adjustment, Layers.createGroupLayer({ name: 'G', children: [text, shape] }));
+    doc.liveAdjustments.contrast = 17;
+
+    const back = EditorDocument.fromFormatDocument(await readVpdocDocument((await writeVpdocDocument(doc.toFormatDocument())).buffer));
+    assert.deepEqual(back, doc);
+
+    // An inverted mask is written the way it looks, also in a PSD
+    photo.mask.enabled = photo.mask.inverted = true;
+    for (const [write, read] of [[writeVpdocDocument, readVpdocDocument], [writePsdDocument, readPsdDocument]]) {
+        const { mask } = EditorDocument.fromFormatDocument(await read((await write(doc.toFormatDocument())).buffer)).layers[1];
+        assert.deepEqual([mask.data[0], mask.data[63], mask.inverted], [246, 0, false]);
+    }
+});

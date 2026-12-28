@@ -88,8 +88,9 @@
     function showFieldsDialog(title, fields) {
         return openModalSheet(title, body => {
             const inputs = fields.map(field => {
-                const input = document.createElement('input');
-                input.type = field.type;
+                const input = document.createElement(field.type === 'select' ? 'select' : 'input');
+                if (field.type === 'select') for (const [value, text] of field.options) input.add(new Option(text, value));
+                else input.type = field.type;
                 for (const name of ['min', 'max', 'step']) if (field[name] !== undefined) input[name] = String(field[name]);
                 input.value = String(field.value);
                 input.required = true;
@@ -97,7 +98,7 @@
                 return input;
             });
             inputs[0].autofocus = true;
-            inputs[0].select();
+            inputs[0].select?.();
             return () => Object.fromEntries(fields.map((field, i) => [
                 field.key, field.type === 'number' ? Number(inputs[i].value) : inputs[i].value,
             ]));

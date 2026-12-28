@@ -8,7 +8,7 @@
     const VE = root.VaultEditor = root.VaultEditor || {};
 
     function createCommands(app) {
-        const { Clipboard, Selection, Dialogs, Layers } = VE;
+        const { Clipboard, Selection, Dialogs, Layers, Paths } = VE;
         const api = root.electronAPI || {};
         let clip = null;            // the last thing copied here, with its place on the canvas
         let clipWrite = null;       // the system clipboard still being written
@@ -226,6 +226,79 @@
             app.render();
         }
 
+        // ── Saved selections and paths ──────────────────────────────────────
+        const freeName = (base, list) => {
+            let number = 1;
+            while (list.some(item => item.name === `${base} ${number}`)) number++;
+            return `${base} ${number}`;
+        };
+
+        async function saveSelection() {
+            const answer = await Dialogs.showFieldsDialog('Save selection', [
+                { key: 'name', label: 'Name', type: 'text', value: freeName('Selection', doc().channels) },
+            ]);
+            if (!answer?.name.trim() || !hasSel()) return;
+            app.pushHistory('Save selection');
+            doc().saveChannel(answer.name.trim(), sel().clone());
+            app.savedChanged();
+        }
+
+        function loadChannel(id, mode = 'replace') {
+            const channel = doc().channels.find(item => item.id === id);
+            if (channel) editSelection('Load selection', s => s.applyIncoming(channel.mask.data.slice(), mode));
+        }
+
+        async function loadSelection() {
+            const { channels } = doc();
+            const answer = await Dialogs.showFieldsDialog('Load selection', [
+                { key: 'id', label: 'Selection', type: 'select', options: channels.map(({ id, name }) => [id, name]), value: channels[0].id },
+                { key: 'mode', label: 'Operation', type: 'select', value: 'replace',
+                    options: [['replace', 'Replace'], ['add', 'Add'], ['subtract', 'Subtract'], ['intersect', 'Intersect']] },
+            ]);
+            if (answer) loadChannel(answer.id, answer.mode);
+        }
+
+        const activePath = () => doc()?.getActivePath();
+        const hasPath = () => !!activePath()?.subpaths.some(sub => sub.points.length > 1);
+
+        /** Paint in the shape of the path, inside the selection when there is one. */
+        function paintPath(label, color, maskOf) {
+            if (active()?.locked) { app.toast('This layer is locked', 'info'); return; }
+            const { width, height } = doc();
+            const area = new Selection.SelectionMask(width, height, maskOf(activePath(), width, height));
+            if (hasSel()) area.applyIncoming(sel().data, 'intersect');
+            app.pushHistory(label);
+            Clipboard.fillSelected(app.rasterLayer(), area, color, width, height);
+            app.render();
+        }
+
+        async function strokePath() {
+            const answer = await Dialogs.showFieldsDialog('Stroke path', [
+                { key: 'width', label: 'Width (px)', type: 'number', min: 1, max: 250, value: 4 },
+                { key: 'color', label: 'Color', type: 'color', value: app.colors().foreground },
+            ]);
+            if (answer && hasPath()) paintPath('Stroke path', answer.color, (path, w, h) => Paths.strokeMask(path, w, h, answer.width));
+        }
+
+        async function selectionToPath() {
+            const answer = await Dialogs.showFieldsDialog('Path from selection', [
+                { key: 'tolerance', label: 'Tolerance (px)', type: 'number', min: 0.5, max: 20, step: 0.5, value: 2 },
+            ]);
+            if (!answer || !hasSel()) return;
+            const subpaths = Paths.fromSelection(sel(), answer.tolerance);
+            if (!subpaths.length) { app.toast('The selection is too small or too soft for a path', 'info'); return; }
+            app.pushHistory('Path from selection');
+            doc().addPath(subpaths);
+            lastSelection = sel().clone();
+            sel().clear();
+            app.savedChanged();
+            app.setTool('pen');
+        }
+
+        const pathToSelection = () => editSelection('Selection from path', s => {
+            s.applyIncoming(Paths.fillMask(activePath(), s.width, s.height), 'replace');
+        });
+
         // ── The table ───────────────────────────────────────────────────────
         const px = (value, max = 500) => ({ type: 'number', min: 1, max, value });
         const always = () => !!doc();
@@ -243,6 +316,9 @@
             'stroke': { label: 'Stroke selection…', enabled: hasSel, run: stroke },
             'layer-via-copy': { label: 'Layer via copy', key: 'Ctrl+J', enabled: always, run: () => layerVia(false) },
             'layer-via-cut': { label: 'Layer via cut', key: 'Ctrl+Shift+J', enabled: () => hasSel() && hasPixels(), run: () => layerVia(true) },
+            'free-transform': { label: 'Free transform', key: 'Ctrl+T', enabled: hasPixels, run: () => app.openMode('freeTransform') },
+            'stroke-path': { label: 'Stroke path…', enabled: hasPath, run: strokePath },
+            'fill-path': { label: 'Fill path', enabled: hasPath, run: () => paintPath('Fill path', app.colors().foreground, Paths.fillMask) },
             'crop-to-selection': { label: 'Crop to selection', enabled: hasSel, run: cropToSelection },
 
             'select-all': { label: 'All', key: 'Ctrl+A', enabled: always, run: () => editSelection('Select all', s => s.selectAll()) },
@@ -258,16 +334,23 @@
             'border': { label: 'Border…', enabled: hasSel, run: askThen('Border', 'Width (px)', px(10), (s, n) => s.border(n)) },
             'fill-holes': { label: 'Remove holes', enabled: hasSel, run: () => editSelection('Remove holes', s => s.removeHoles()) },
             'rounded-rectangle': { label: 'Rounded rectangle…', enabled: hasSel, run: askThen('Rounded rectangle', 'Radius (%)', { type: 'number', min: 0, max: 100, value: 25 }, (s, n) => s.roundedRectangle(n)) },
+            'color-range': { label: 'Color range…', enabled: always, run: () => app.openMode('colorRange') },
+            'select-and-mask': { label: 'Select and Mask…', key: 'Ctrl+Alt+R', enabled: hasSel, run: () => app.openMode('selectAndMask') },
+            'transform-selection': { label: 'Transform selection', enabled: hasSel, run: () => app.openMode('transformSelection') },
+            'save-selection': { label: 'Save selection…', enabled: hasSel, run: saveSelection },
+            'load-selection': { label: 'Load selection…', enabled: () => !!doc()?.channels.length, run: loadSelection },
+            'path-to-selection': { label: 'Selection from path', key: 'Ctrl+Enter', enabled: hasPath, run: pathToSelection },
+            'selection-to-path': { label: 'Path from selection…', enabled: hasSel, run: selectionToPath },
             'quick-mask': { label: 'Quick mask', key: 'Q', enabled: always, checked: () => app.isQuickMask(), run: () => app.toggleQuickMask() },
             'to-mask': { label: 'Layer mask from selection', enabled: hasSel, run: layerMask },
         };
 
         const EDIT_MENU = ['cut', 'copy', 'copy-merged', 'paste', 'paste-in-place', 'paste-into', 'clear', '-',
-            'fill-foreground', 'fill-background', 'fill-ai', 'stroke', '-', 'layer-via-copy', 'layer-via-cut', 'crop-to-selection'];
-        const SELECT_MENU = ['select-all', 'deselect', 'reselect', 'inverse', 'select-layer', '-',
-            'feather', 'sharpen-edge', 'smooth', 'expand', 'contract', 'border', 'fill-holes', 'rounded-rectangle', '-',
-            'quick-mask', 'to-mask'];
-        const CONTEXT_MENU = ['deselect', 'inverse', 'feather', '-', 'cut', 'copy', 'paste', 'layer-via-copy', 'layer-via-cut', '-',
+            'fill-foreground', 'fill-background', 'fill-ai', 'stroke', 'fill-path', 'stroke-path', '-', 'free-transform', 'layer-via-copy', 'layer-via-cut', 'crop-to-selection'];
+        const SELECT_MENU = ['select-all', 'deselect', 'reselect', 'inverse', 'select-layer', 'color-range', '-',
+            'select-and-mask', 'feather', 'sharpen-edge', 'smooth', 'expand', 'contract', 'border', 'fill-holes', 'rounded-rectangle', 'transform-selection', '-',
+            'quick-mask', 'to-mask', 'save-selection', 'load-selection', '-', 'path-to-selection', 'selection-to-path'];
+        const CONTEXT_MENU = ['deselect', 'inverse', 'feather', 'select-and-mask', 'transform-selection', '-', 'cut', 'copy', 'paste', 'layer-via-copy', 'layer-via-cut', 'free-transform', '-',
             'fill-ai', 'to-mask', 'crop-to-selection'];
 
         const items = ids => ids.map(id => (id === '-' ? '-' : {
@@ -282,7 +365,9 @@
         function run(id) {
             const command = commands[id];
             if (!command.enabled()) {
-                if (doc() && id !== 'deselect') app.toast(hasPixels() ? 'Make a selection first' : 'This layer has no pixels to edit', 'info');
+                if (!doc() || id === 'deselect') return;
+                app.toast(command.enabled === hasPath ? 'Draw a path with the pen first'
+                    : hasPixels() || command.enabled === hasSel ? 'Make a selection first' : 'This layer has no pixels to edit', 'info');
                 return;
             }
             return command.run();
@@ -310,6 +395,7 @@
             handleKey,
             deselect,
             selectLayerPixels,
+            loadChannel,
             editMenu: () => items(EDIT_MENU),
             selectMenu: () => items(SELECT_MENU),
             contextMenu: () => items(CONTEXT_MENU),

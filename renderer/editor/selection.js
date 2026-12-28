@@ -217,6 +217,18 @@
     let revisions = 0;
     const STRIPE = 8;
     let stripeTile = null;
+    function strokeAnts(ctx, path, px, phase = 0) {
+        ctx.save();
+        ctx.lineWidth = 1.25 * px;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke(path);
+        const stripes = stripePattern(ctx);
+        stripes.setTransform(new DOMMatrix([px, 0, 0, px, phase * px, 0]));
+        ctx.strokeStyle = stripes;
+        ctx.stroke(path);
+        ctx.restore();
+    }
+
     function stripePattern(ctx) {
         if (!stripeTile) {
             stripeTile = document.createElement('canvas');
@@ -228,6 +240,66 @@
             }
         }
         return ctx.createPattern(stripeTile, 'repeat');
+    }
+
+    const round = (blurred, from, span) => {
+        for (let i = 0; i < blurred.length; i++) blurred[i] = Math.round(clamp01((blurred[i] / 255 - from) / span) * 255);
+        return blurred;
+    };
+
+    /**
+     * Find the true edge within `radius` of the outline: each pixel there becomes selected as far as its colour is
+     * nearer to what is surely inside than to what is surely outside.
+     */
+    function detectEdge(mask, w, h, rgba, radius) {
+        const inside = morphAlpha(mask, w, h, radius, false);
+        const outside = morphAlpha(mask, w, h, radius, true);
+        const out = new Uint8Array(mask);
+        const reach = radius * 2, step = Math.max(1, Math.ceil(reach / 6));
+        const colorSpread = 2 * 28 * 28;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const i = y * w + x;
+                if (outside[i] - inside[i] < 16) continue;
+                const p = i * 4, r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+                let selected = 0, total = 0;
+                for (let dy = -reach; dy <= reach; dy += step) {
+                    const sy = y + dy;
+                    if (sy < 0 || sy >= h) continue;
+                    for (let dx = -reach; dx <= reach; dx += step) {
+                        const sx = x + dx;
+                        if (sx < 0 || sx >= w) continue;
+                        const q = sy * w + sx;
+                        const sure = inside[q] > 250 ? 1 : outside[q] < 5 ? 0 : -1;
+                        if (sure < 0) continue;
+                        const dr = rgba[q * 4] - r, dg = rgba[q * 4 + 1] - g, db = rgba[q * 4 + 2] - b;
+                        const weight = Math.exp(-(dr * dr + dg * dg + db * db) / colorSpread);
+                        total += weight;
+                        if (sure) selected += weight;
+                    }
+                }
+                if (total > 0.05) out[i] = Math.round((selected / total) * 255);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Refine a mask: detect the edge within `radius`, then `smooth` its outline, `feather` it, add `contrast` (0 to 1)
+     * and `shift` it outwards or inwards. All but the contrast are in pixels.
+     */
+    function refineMask(mask, w, h, rgba, { radius = 0, smooth = 0, feather = 0, contrast = 0, shift = 0 } = {}) {
+        let work = new Uint8Array(mask);
+        const edge = Math.round(radius);
+        if (rgba && edge >= 1) work = detectEdge(work, w, h, rgba, edge);
+        if (smooth > 0.1) work = round(blurAlpha1D(work, w, h, smooth), 0.42, 0.16);
+        if (feather > 0.05) work = blurAlpha1D(work, w, h, feather);
+        if (contrast > 0.01) {
+            const gain = 1 + contrast * 6;
+            work = round(work, 0.5 - 0.5 / gain, 1 / gain);
+        }
+        if (Math.abs(shift) > 0.25) work = morphAlpha(work, w, h, Math.max(1, Math.round(Math.abs(shift))), shift > 0);
+        return work;
     }
 
     class SelectionMask {
@@ -386,13 +458,7 @@
 
         smooth(radiusPx) {
             if (!this.hasSelection() || radiusPx <= 0) return;
-            const blurred = blurAlpha1D(this.data, this.width, this.height, radiusPx);
-            for (let i = 0; i < blurred.length; i++) {
-                const v = blurred[i] / 255;
-                const s = clamp01((v - 0.42) / 0.16);
-                blurred[i] = Math.round(s * 255);
-            }
-            this.data = blurred;
+            this.data = round(blurAlpha1D(this.data, this.width, this.height, radiusPx), 0.42, 0.16);
             this._invalidate();
         }
 
@@ -534,78 +600,10 @@
             return sel;
         }
 
-        /**
-         * Image-guided edge refinement (joint bilateral boundary snap + smooth + shift + feather + contrast).
-         */
+        /** Select and Mask's sliders, in Photoshop's order; see `refineMask`. */
         refineEdge(rgba, opts = {}) {
             if (!this.hasSelection()) return;
-            const radius = clamp(Math.round(opts.radius ?? 2), 0, 16);
-            const smoothAmt = Math.max(0, Number(opts.smooth ?? 0));
-            const featherAmt = Math.max(0, Number(opts.feather ?? 0));
-            const contrastAmt = clamp01(Number(opts.contrast ?? 0));
-            const shiftPx = Number(opts.shift ?? 0);
-
-            let work = new Uint8Array(this.data);
-            const w = this.width, h = this.height;
-
-            if (shiftPx > 0.25) work = morphAlpha(work, w, h, Math.round(shiftPx), true);
-            else if (shiftPx < -0.25) work = morphAlpha(work, w, h, Math.round(-shiftPx), false);
-
-            if (smoothAmt > 0.1) {
-                work = blurAlpha1D(work, w, h, smoothAmt);
-            }
-
-            // Joint bilateral edge snapping in the narrow transition band
-            if (rgba && rgba.length >= w * h * 4 && radius >= 1) {
-                const dilated = morphAlpha(work, w, h, radius, true);
-                const eroded = morphAlpha(work, w, h, radius, false);
-                const refined = new Uint8Array(work);
-                const colorSigma2 = 2 * 28 * 28;
-                const spatialSigma2 = 2 * radius * radius;
-
-                for (let y = 0; y < h; y++) {
-                    for (let x = 0; x < w; x++) {
-                        const idx = y * w + x;
-                        // Only refine boundary band pixels
-                        if (dilated[idx] - eroded[idx] < 16) continue;
-                        const p4 = idx * 4;
-                        const cr = rgba[p4], cg = rgba[p4 + 1], cb = rgba[p4 + 2];
-                        let accA = 0, wSum = 0;
-                        const y0 = Math.max(0, y - radius), y1 = Math.min(h - 1, y + radius);
-                        const x0 = Math.max(0, x - radius), x1 = Math.min(w - 1, x + radius);
-                        for (let sy = y0; sy <= y1; sy++) {
-                            for (let sx = x0; sx <= x1; sx++) {
-                                const sIdx = sy * w + sx;
-                                const sp4 = sIdx * 4;
-                                const dr = rgba[sp4] - cr;
-                                const dg = rgba[sp4 + 1] - cg;
-                                const db = rgba[sp4 + 2] - cb;
-                                const d2 = (sx - x) * (sx - x) + (sy - y) * (sy - y);
-                                const c2 = dr * dr + dg * dg + db * db;
-                                const wt = Math.exp(-d2 / spatialSigma2 - c2 / colorSigma2);
-                                accA += work[sIdx] * wt;
-                                wSum += wt;
-                            }
-                        }
-                        if (wSum > 0) refined[idx] = clamp(Math.round(accA / wSum), 0, 255);
-                    }
-                }
-                work = refined;
-            }
-
-            if (featherAmt > 0.05) {
-                work = blurAlpha1D(work, w, h, featherAmt);
-            }
-
-            if (contrastAmt > 0.01) {
-                const gain = 1 + contrastAmt * 6;
-                for (let i = 0; i < work.length; i++) {
-                    const n = work[i] / 255;
-                    work[i] = Math.round(clamp01((n - 0.5) * gain + 0.5) * 255);
-                }
-            }
-
-            this.data = work;
+            this.data = refineMask(this.data, this.width, this.height, rgba, opts);
             this._invalidate();
         }
 
@@ -692,7 +690,8 @@
             return this._segmentsCache;
         }
 
-        _outlinePath() {
+        /** The outline as a Path2D, kept until the selection changes. */
+        outline() {
             if (this._pathCache && this._pathCache.segs === this.getContourSegments()) return this._pathCache.path;
             const segs = this.getContourSegments();
             const path = new Path2D();
@@ -710,17 +709,7 @@
          */
         drawMarchingAnts(ctx, zoom = 1, phase = 0) {
             if (!ctx || !this.getContourSegments().length) return;
-            const path = this._outlinePath();
-            const px = 1 / Math.max(1e-4, zoom);
-            ctx.save();
-            ctx.lineWidth = 1.25 * px;
-            ctx.strokeStyle = '#ffffff';
-            ctx.stroke(path);
-            const stripes = stripePattern(ctx);
-            stripes.setTransform(new DOMMatrix([px, 0, 0, px, phase * px, 0]));
-            ctx.strokeStyle = stripes;
-            ctx.stroke(path);
-            ctx.restore();
+            strokeAnts(ctx, this.outline(), 1 / Math.max(1e-4, zoom), phase);
         }
     }
 
@@ -728,6 +717,8 @@
         BOOLEAN_MODES,
         blurAlpha1D,
         morphAlpha,
+        refineMask,
+        strokeAnts,
         combineMaskArrays,
         SelectionMask,
     };
