@@ -1,0 +1,59 @@
+# XcodeGen makes the .xcodeproj from this; the project itself is not committed.
+# On a Mac: brew install xcodegen && cd ios && xcodegen generate
+name: VaultPhotos
+options:
+  bundleIdPrefix: ca.vaultwares
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  VaultPhotos:
+    type: application
+    platform: iOS
+    sources:
+      - path: VaultPhotos
+      # The desktop app's own map outline, read as data
+      - path: ../renderer/world-110m.js
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ca.vaultwares.photos
+        PRODUCT_NAME: VaultPhotos
+        INFOPLIST_FILE: VaultPhotos/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  VaultPhotosTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+        excludes: ["*.json"]
+      - path: Tests/desktop-colors.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ca.vaultwares.photos.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: VaultPhotos
+
+schemes:
+  VaultPhotos:
+    build:
+      targets:
+        VaultPhotos: all
+    test:
+      targets:
+        - VaultPhotosTests

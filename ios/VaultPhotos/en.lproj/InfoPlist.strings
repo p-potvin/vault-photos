@@ -1,0 +1,3 @@
+"NSPhotoLibraryUsageDescription" = "Shows and edits the photos on this iPhone, when you choose them as the source.";
+"NSPhotoLibraryAddUsageDescription" = "Saves edited photos to your library when you ask for it.";
+"NSLocalNetworkUsageDescription" = "Reaches your own PC for its photo library and its Vision service.";

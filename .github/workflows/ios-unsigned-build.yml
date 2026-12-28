@@ -1,0 +1,81 @@
+name: Build Unsigned iOS App
+
+# Manual only: the operator runs it from the Actions tab when an IPA is wanted. No push, pull request, schedule or agent
+# starts it (tests/ios.test.js checks the trigger).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: Unsigned IPA
+    runs-on: macos-26   # Xcode 26, for the iOS 26 SDK
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild clean build \
+            -project ios/VaultPhotos.xcodeproj -scheme VaultPhotos -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            BUILD_DIR="${GITHUB_WORKSPACE}/build" | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d "${GITHUB_WORKSPACE}/build/Release-iphoneos/VaultPhotos.app"
+      - name: Build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultPhotos-iOS-build-log
+          path: build.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Package the IPA
+        run: ./ios/scripts/package-unsigned-ipa.sh build/Release-iphoneos build/VaultPhotos-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VaultPhotos-iOS-Unsigned
+          path: build/VaultPhotos-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
+      # Crash reports from the phone are read against these
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VaultPhotos-iOS-dSYM
+          path: build/Release-iphoneos/VaultPhotos.app.dSYM
+          retention-days: 30
+          if-no-files-found: warn
+
+  # Apart, so a simulator that doesn't start never costs the IPA
+  tests:
+    name: Unit tests
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on a simulator
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          brew install xcodegen
+          (cd ios && xcodegen generate)
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS-26' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          xcodebuild test -project ios/VaultPhotos.xcodeproj -scheme VaultPhotos -destination "id=$ID" CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E "error:|Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VaultPhotos-iOS-test-log
+          path: test.log
+          retention-days: 7
+          if-no-files-found: ignore
