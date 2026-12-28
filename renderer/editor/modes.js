@@ -59,7 +59,7 @@
             beforeRender() {
                 if (!this.pending || !this.target) return;
                 this.pending = false;
-                this.target.apply(Transform.matrixOf(this.state));
+                this.target.apply(Transform.matrixOf(this.state), { preview: true });
             }
 
             down(event, point) {
@@ -148,7 +148,7 @@
             apply() {
                 const changed = !Transform.isIdentity(this.state);
                 if (this.target) {
-                    if (!changed && !this.target.rasterized) { app.forgetStep(); return; }
+                    if (!changed && !this.target.rasterized) { app.undoStep(); return; }
                     this.target.apply(Transform.matrixOf(this.state));
                 } else if (!changed) return;
                 else app.pushHistory(this.name, { content: false });

@@ -72,6 +72,19 @@ describe('editor modes', { concurrency: 3 }, () => {
         assert.equal(await title(), 'Select');
         assert.equal((await steps()).length, before);
 
+        // What goes over the edge is kept, also by a transform that ends where it began
+        await page.keyboard.press('Control+t');
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowDown');
+        await page.keyboard.press('Enter');
+        assert.equal(await size(), '40×80');
+        await page.keyboard.press('Control+t');
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('Enter');
+        assert.equal(await size(), '40×80');
+        assert.equal((await steps()).length, before + 1);
+        await page.keyboard.press('Control+z');
+
         // Transform selection changes the outline only
         for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
         assert.deepEqual(await layers(), ['Photo']);

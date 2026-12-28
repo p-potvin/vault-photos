@@ -2354,8 +2354,6 @@
         showPanel: () => { if (mode) showModePanel(); },
         pushHistory,
         undoStep: dropLastHistory,
-        /** Take the step back that a mode recorded, when it changed nothing. */
-        forgetStep: () => { history.dropLast(); syncHistoryUi(); },
         px: () => 1 / Math.max(1e-4, zoom),
         render: renderCanvas,
         requestRender,

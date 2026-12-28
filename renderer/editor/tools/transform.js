@@ -190,11 +190,12 @@
             if (!selection && mask) this.maskSource = asPicture(mask.data, mask.width, mask.height);
         }
 
-        apply(matrix) {
+        /** `preview` draws only what shows on the canvas: an enlarged photo is too much to draw in full on every frame. */
+        apply(matrix, { preview = false } = {}) {
             const { doc, base, part } = this;
             const layer = doc.findLayer(this.layerId);
             // What leaves the canvas is kept, within reason, so it can be moved back
-            const limit = { x: -doc.width, y: -doc.height, width: doc.width * 3, height: doc.height * 3 };
+            const limit = preview ? { x: 0, y: 0, width: doc.width, height: doc.height } : { x: -doc.width, y: -doc.height, width: doc.width * 3, height: doc.height * 3 };
             const drawn = drawThrough(this.source, part.x, part.y, matrix, limit) ||
                 { x: 0, y: 0, width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
             if (this.floating) {
