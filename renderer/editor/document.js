@@ -4,12 +4,12 @@
     if (typeof module === 'object' && module.exports) {
         const ColorEngine = require('./color-engine');
         const Layers = require('./layers');
-        module.exports = factory(ColorEngine, Layers);
+        module.exports = factory(ColorEngine, Layers, require('./selection'), require('./paths'));
     } else {
         root.VaultEditor = root.VaultEditor || {};
-        root.VaultEditor.Document = factory(root.VaultEditor.ColorEngine, root.VaultEditor.Layers);
+        root.VaultEditor.Document = factory(root.VaultEditor.ColorEngine, root.VaultEditor.Layers, root.VaultEditor.Selection, root.VaultEditor.Paths);
     }
-})(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine, Layers) {
+})(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine, Layers, { SelectionMask }, Paths) {
     const { clamp, convertBufferColorSpace } = ColorEngine;
     const {
         defaultAdjustmentParams,
@@ -294,6 +294,11 @@
             this.snapToGuides = opts.snapToGuides !== false;
             this.guides = Array.isArray(opts.guides) ? opts.guides.map(g => ({ ...g })) : [];
 
+            // Saved selections (Photoshop's alpha channels, each `{ id, name, mask }`) and vector paths
+            this.channels = opts.channels || [];
+            this.paths = opts.paths || [];
+            this.activePathId = opts.activePathId || null;
+
             // Soft-proofing & Before/After comparison
             this.softProofSpace = opts.softProofSpace || 'srgb';
             this.gamutWarning = !!opts.gamutWarning;
@@ -348,7 +353,46 @@
                 createInitialLayer: false,
             });
             copy.layers = this.layers.map(l => cloneLayer(l, false, before.get(l.id)));
+            const masks = new Map((previous?.channels || []).map(channel => [channel.id, channel.mask]));
+            copy.channels = this.channels.map(channel => ({ ...channel, mask: channel.mask.clone(masks.get(channel.id)) }));
+            copy.paths = this.paths.map(Paths.clonePath);
+            copy.activePathId = this.activePathId;
             return copy;
+        }
+
+        // ── Saved selections and paths ──────────────────────────────────────
+        saveChannel(name, mask) {
+            const same = this.channels.find(channel => channel.name === name);
+            if (same) same.mask = mask;
+            else this.channels.push({ id: `channel-${crypto.randomUUID()}`, name, mask });
+        }
+
+        getActivePath() {
+            return this.paths.find(path => path.id === this.activePathId) || null;
+        }
+
+        /** Add a path under a free name and make it the active one. */
+        addPath(subpaths = [], name = '') {
+            let number = this.paths.length;
+            do { number++; } while (!name && this.paths.some(path => path.name === `Path ${number}`));
+            const path = Paths.createPath(name || `Path ${number}`, subpaths);
+            this.paths.push(path);
+            this.activePathId = path.id;
+            return path;
+        }
+
+        /** Scale the saved selections and paths to a canvas size that is about to be set. */
+        resizeSaved(w, h) {
+            const sx = w / this.width, sy = h / this.height;
+            this._changeSaved(mask => mask.replaceWith({
+                width: w, height: h, data: resizeMaskData(mask.data, mask.width, mask.height, w, h),
+            }), (x, y) => [x * sx, y * sy]);
+        }
+
+        /** Saved selections and paths follow what happens to the whole canvas. */
+        _changeSaved(changeMask, movePoint) {
+            for (const channel of this.channels) changeMask(channel.mask);
+            for (const path of this.paths) Paths.mapPath(path, movePoint);
         }
 
         findLayerEntry(id, list = this.layers, parent = null) {
@@ -530,6 +574,7 @@
                 }
             };
             scaleLayerList(this.layers);
+            this.resizeSaved(newW, newH);
             this.width = newW;
             this.height = newH;
             return this;
@@ -550,6 +595,7 @@
                 }
             };
             shiftLayers(this.layers);
+            this._changeSaved(mask => mask.reframe(-ox, -oy, newW, newH), (x, y) => [x + ox, y + oy]);
             if (fill !== null && fill !== undefined) this.background = fill;
             this.width = newW;
             this.height = newH;
@@ -572,6 +618,7 @@
                 }
             };
             shiftLayers(this.layers);
+            this._changeSaved(mask => mask.reframe(x, y, w, h), (px, py) => [px - x, py - y]);
             this.width = w;
             this.height = h;
             return this;
@@ -635,6 +682,7 @@
                 }
             };
             rotList(this.layers);
+            this._changeSaved(mask => mask.rotate90(clockwise), (x, y) => (clockwise ? [oldH - y, x] : [y, oldW - x]));
             this.width = oldH;
             this.height = oldW;
             return this;
@@ -672,6 +720,7 @@
                 }
             };
             flipList(this.layers);
+            this._changeSaved(mask => mask.flip(horizontal), (x, y) => (horizontal ? [docW - x, y] : [x, docH - y]));
             return this;
         }
 
@@ -727,6 +776,7 @@
                     blendMode: layer.blendMode || 'normal',
                     locked: !!layer.locked,
                     clipToBelow: !!layer.clipToBelow,
+                    clipping: !!layer.clipToBelow,
                     x: layer.x || 0,
                     y: layer.y || 0,
                     left: layer.x || 0,
@@ -742,12 +792,16 @@
                 if (layer.textMeta) out.textMeta = layer.textMeta;
                 if (layer.shapeMeta) out.shapeMeta = layer.shapeMeta;
                 if (layer.mask) {
+                    // No file format knows an inverted mask, so it is written as it looks
+                    const data = layer.mask.inverted ? layer.mask.data.map(v => 255 - v) : new Uint8Array(layer.mask.data);
                     out.mask = {
+                        x: layer.x || 0,
+                        y: layer.y || 0,
                         width: layer.mask.width,
                         height: layer.mask.height,
                         enabled: layer.mask.enabled !== false,
-                        inverted: !!layer.mask.inverted,
-                        data: new Uint8Array(layer.mask.data),
+                        data,
+                        rgbaBuffer: data,
                     };
                 }
                 if (layer.children) out.children = layer.children.map(encodeLayer);
@@ -764,7 +818,12 @@
                 colorSpace: this.colorSpace,
                 background: this.background,
                 liveAdjustments: this.liveAdjustments,
+                activeLayerId: this.activeLayerId,
                 layers: this.layers.map(encodeLayer),
+                channels: this.channels.map(({ id, name, mask }) => ({
+                    id, name, width: mask.width, height: mask.height, data: new Uint8Array(mask.data),
+                })),
+                paths: this.paths.map(Paths.clonePath),
                 compositePixels: compBytes,
                 rgbaBuffer: compBytes,
             };
@@ -802,7 +861,22 @@
                     } else {
                         mData = new Uint8Array(srcMask);
                     }
-                    mask = { width: mw, height: mh, data: mData, enabled: l.mask.enabled !== false, inverted: !!l.mask.inverted };
+                    // A file may give the mask a place and size of its own; here it lies on its layer, or on the canvas
+                    const box = l.children || type === 'adjustment' ? { x: 0, y: 0, width: docW, height: docH } : { x, y, width: w, height: h };
+                    const dx = (l.mask.x ?? box.x) - box.x, dy = (l.mask.y ?? box.y) - box.y;
+                    if (dx || dy || mw !== box.width || mh !== box.height) {
+                        const fitted = new Uint8Array(box.width * box.height).fill(l.mask.defaultColor ?? 255);
+                        for (let my = Math.max(0, -dy); my < mh && my + dy < box.height; my++) {
+                            for (let mx = Math.max(0, -dx); mx < mw && mx + dx < box.width; mx++) {
+                                fitted[(my + dy) * box.width + mx + dx] = mData[my * mw + mx];
+                            }
+                        }
+                        mData = fitted;
+                    }
+                    mask = {
+                        width: box.width, height: box.height, data: mData, enabled: l.mask.enabled !== false,
+                        inverted: !!(l.mask.inverted || l.mask.invert),
+                    };
                 }
                 const common = {
                     id: l.id,
@@ -864,7 +938,12 @@
                 colorSpace: normSpace(raw.colorSpace || raw.colorProfile?.space),
                 background: raw.background || 'transparent',
                 liveAdjustments: raw.liveAdjustments || {},
+                activeLayerId: raw.activeLayerId,
                 layers,
+                channels: (raw.channels || []).filter(({ width, height, data }) => width === docW && height === docH && data?.length === docW * docH)
+                    .map(({ id, name, data }) => ({ id, name, mask: new SelectionMask(docW, docH, new Uint8Array(data)) })),
+                paths: (raw.paths || []).map(Paths.clonePath),
+                activePathId: raw.paths?.at(-1)?.id,
             });
         }
     }

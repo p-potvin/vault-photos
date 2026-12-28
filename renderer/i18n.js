@@ -196,6 +196,54 @@
         'Drag to move the layer or the selected pixels. Alt copies them, arrow keys nudge.': 'Glissez pour déplacer le calque ou les pixels sélectionnés. Alt les copie, les flèches les décalent.',
         'Shift adds, Alt subtracts, both intersect. Drag inside a selection to move it.': 'Maj ajoute, Alt soustrait, les deux croisent. Glissez dans une sélection pour la déplacer.',
         'Quick mask: paint to mask, hold Alt to unmask, Q to finish.': 'Masque rapide : peignez pour masquer, Alt pour démasquer, Q pour terminer.',
+        // Free Transform, Select and Mask, Color Range, saved selections, object selection, pen
+        'Free transform': 'Transformation manuelle', 'Transform selection': 'Transformer la sélection', 'Width (%)': 'Largeur (%)',
+        'Height (%)': 'Hauteur (%)', 'Angle (°)': 'Angle (°)', 'Flip horizontal': 'Symétrie horizontale', 'Flip vertical': 'Symétrie verticale',
+        'Rotate left': 'Pivoter à gauche', 'Rotate right': 'Pivoter à droite', 'Apply': 'Appliquer', 'Enter': 'Entrée', 'Esc': 'Échap',
+        'Drag the handles to resize and outside the box to rotate. Shift frees the proportions, Alt resizes from the center.':
+            'Glissez les poignées pour redimensionner, hors du cadre pour pivoter. Maj libère les proportions, Alt redimensionne depuis le centre.',
+        'Select and Mask': 'Sélectionner et masquer', 'Select and Mask…': 'Sélectionner et masquer…',
+        'Refine the edge of the selection. Refine hair finds single hairs with the Vision service.':
+            'Affinez le contour de la sélection. « Affiner les cheveux » trouve chaque cheveu avec le service Vision.',
+        'View': 'Affichage', 'Overlay': 'Incrustation', 'Outline': 'Contour', 'On black': 'Sur noir', 'On white': 'Sur blanc',
+        'Black and white': 'Noir et blanc', 'Edge radius': 'Rayon du contour', 'Shift edge': 'Décaler le contour',
+        'Refine hair (AI)': 'Affiner les cheveux (IA)', 'Refine hair': 'Affiner les cheveux', 'Output to': 'Sortie vers', 'New layer': 'Nouveau calque',
+        'Select and Mask was closed in the meantime': '« Sélectionner et masquer » a été fermé entre-temps', 'No mask returned': 'Aucun masque reçu',
+        'Color range': 'Plage de couleurs', 'Color range…': 'Plage de couleurs…', 'Sampled colors': 'Échantillons',
+        'Midtones': 'Tons moyens', 'Fuzziness': 'Tolérance',
+        'Click a color in the photo. Shift-click adds a color, Alt-click takes one away.':
+            'Cliquez une couleur dans la photo. Maj-clic en ajoute une, Alt-clic en retire une.',
+        'No color was chosen, so nothing changed': 'Aucune couleur choisie : rien n’a changé',
+        'Save selection': 'Enregistrer la sélection', 'Save selection…': 'Enregistrer la sélection…',
+        'Load selection': 'Charger une sélection', 'Load selection…': 'Charger une sélection…', 'Name': 'Nom', 'Operation': 'Opération',
+        'Saved selections and paths': 'Sélections et tracés enregistrés', 'Delete selection': 'Supprimer la sélection', 'Delete path': 'Supprimer le tracé',
+        'Load this selection (Shift adds, Alt subtracts)': 'Charger cette sélection (Maj ajoute, Alt soustrait)',
+        'Edit this path with the pen': 'Modifier ce tracé avec la plume',
+        'Object': 'Objet', 'Object selection': 'Sélection d’objet', 'Find objects': 'Trouver les objets',
+        'Click an object, or drag a box around it.': 'Cliquez un objet, ou tracez un cadre autour.', 'no object was found there': 'aucun objet trouvé à cet endroit',
+        'Pen': 'Plume', 'Path': 'Tracé', 'New path': 'Nouveau tracé', 'Make selection': 'Créer une sélection', 'Close path': 'Fermer le tracé',
+        'Click for corners, drag for curves, click the first point to close. Ctrl moves points, Alt converts them.':
+            'Cliquez pour un angle, glissez pour une courbe, cliquez le premier point pour fermer. Ctrl déplace les points, Alt les convertit.',
+        'Edit path': 'Modifier le tracé', 'Add anchor': 'Ajouter un point', 'Delete anchor': 'Supprimer un point',
+        'Stroke path': 'Contour du tracé', 'Stroke path…': 'Contour du tracé…', 'Fill path': 'Remplir le tracé',
+        'Path from selection': 'Tracé d’après la sélection', 'Path from selection…': 'Tracé d’après la sélection…',
+        'Selection from path': 'Sélection d’après le tracé', 'Tolerance (px)': 'Tolérance (px)', 'Draw a path with the pen first': 'Dessinez d’abord un tracé avec la plume',
+        'The selection is too small or too soft for a path': 'La sélection est trop petite ou trop floue pour un tracé',
+        // What the detector can name
+        'person': 'personne', 'bicycle': 'vélo', 'car': 'voiture', 'motorcycle': 'moto', 'airplane': 'avion', 'bus': 'autobus', 'train': 'train',
+        'truck': 'camion', 'boat': 'bateau', 'traffic light': 'feu de circulation', 'fire hydrant': 'borne d’incendie', 'stop sign': 'panneau d’arrêt',
+        'parking meter': 'parcomètre', 'bench': 'banc', 'bird': 'oiseau', 'cat': 'chat', 'dog': 'chien', 'horse': 'cheval', 'sheep': 'mouton', 'cow': 'vache',
+        'elephant': 'éléphant', 'bear': 'ours', 'zebra': 'zèbre', 'giraffe': 'girafe', 'backpack': 'sac à dos', 'umbrella': 'parapluie',
+        'handbag': 'sac à main', 'tie': 'cravate', 'suitcase': 'valise', 'frisbee': 'frisbee', 'skis': 'skis', 'snowboard': 'planche à neige',
+        'sports ball': 'ballon', 'kite': 'cerf-volant', 'baseball bat': 'bâton de baseball', 'baseball glove': 'gant de baseball',
+        'skateboard': 'planche à roulettes', 'surfboard': 'planche de surf', 'tennis racket': 'raquette de tennis', 'bottle': 'bouteille',
+        'wine glass': 'verre à vin', 'cup': 'tasse', 'fork': 'fourchette', 'knife': 'couteau', 'spoon': 'cuillère', 'bowl': 'bol', 'banana': 'banane',
+        'apple': 'pomme', 'sandwich': 'sandwich', 'orange': 'orange', 'broccoli': 'brocoli', 'carrot': 'carotte', 'hot dog': 'hot-dog', 'pizza': 'pizza',
+        'donut': 'beigne', 'cake': 'gâteau', 'chair': 'chaise', 'couch': 'canapé', 'potted plant': 'plante en pot', 'bed': 'lit',
+        'dining table': 'table', 'toilet': 'toilette', 'tv': 'télé', 'laptop': 'ordinateur portable', 'mouse': 'souris', 'remote': 'télécommande',
+        'keyboard': 'clavier', 'cell phone': 'cellulaire', 'microwave': 'micro-ondes', 'oven': 'four', 'toaster': 'grille-pain', 'sink': 'évier',
+        'refrigerator': 'réfrigérateur', 'book': 'livre', 'clock': 'horloge', 'vase': 'vase', 'scissors': 'ciseaux', 'teddy bear': 'ourson en peluche',
+        'hair drier': 'sèche-cheveux', 'toothbrush': 'brosse à dents',
     };
     const textState = new WeakMap();
     const attributeState = new WeakMap();
@@ -219,6 +267,8 @@
         if (renamePerson) return `Renommer ${renamePerson[1]} :`;
         const sentTo = /^Sent to KFC: not (.+)$/.exec(value);
         if (sentTo) return `Envoyé à KFC : pas ${sentTo[1]}`;
+        const remove = /^Delete (.+)$/.exec(value);
+        if (remove) return `Supprimer ${remove[1]}`;
         const job = /^(.+?) (done|cancelled|failed: (.*))$/.exec(value);
         if (job && qc[job[1]]) {
             const outcome = job[2] === 'done' ? 'terminé' : job[2] === 'cancelled' ? 'annulé' : `échec : ${translate(job[3])}`;

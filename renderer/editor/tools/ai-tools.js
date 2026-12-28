@@ -148,11 +148,45 @@
             }
         }
 
+        /** The picture as the service gets it, no larger than `maxSide`; keep it to ask about the same picture again. */
+        prepareImage(pixels, width, height, maxSide = 2048) {
+            const scale = Math.min(1, maxSide / Math.max(width, height));
+            if (scale === 1) return { scale, dataUrl: rgbaToPngDataUrl(pixels, width, height) };
+            const source = document.createElement('canvas');
+            source.width = width;
+            source.height = height;
+            source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+            const small = document.createElement('canvas');
+            small.width = Math.max(1, Math.round(width * scale));
+            small.height = Math.max(1, Math.round(height * scale));
+            const context = small.getContext('2d');
+            context.imageSmoothingQuality = 'high';
+            context.drawImage(source, 0, 0, small.width, small.height);
+            return { scale, dataUrl: small.toDataURL('image/png') };
+        }
+
+        /** Hair and fur: `trimap` is 255 inside, 0 outside and 128 where the service should look for the edge. */
+        async refineMatte(pixels, trimap, width, height) {
+            const grey = new Uint8ClampedArray(width * height * 4);
+            for (let i = 0; i < trimap.length; i++) {
+                grey[i * 4] = grey[i * 4 + 1] = grey[i * 4 + 2] = trimap[i];
+                grey[i * 4 + 3] = 255;
+            }
+            const res = await this._invokeOp('matte.refine', {
+                imageDataUrl: this.prepareImage(pixels, width, height).dataUrl,
+                trimapDataUrl: this.prepareImage(grey, width, height).dataUrl,
+            });
+            if (!res.maskDataUrl) throw new Error('No mask returned');
+            const decoded = await decodeImageSrcToRgba(res.maskDataUrl);
+            return resizeMaskData(extractMaskFromDecodedRgba(decoded.pixels, decoded.width, decoded.height),
+                decoded.width, decoded.height, width, height);
+        }
+
         /**
          * Run SAM 3 / SAM 2.1 point, box, or text prompt segmentation; returns the mask at the document's size.
          */
         async runSamSegmentation(doc, compositePixels, opts = {}) {
-            const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
+            const { dataUrl: imageDataUrl, scale } = opts.image || { dataUrl: rgbaToPngDataUrl(compositePixels, doc.width, doc.height), scale: 1 };
             let op = 'segment.points';
             const inputs = { imageDataUrl, model: opts.model || 'sam3' };
             if (opts.text && String(opts.text).trim()) {
@@ -160,10 +194,11 @@
                 inputs.text = String(opts.text).trim();
             } else if (opts.box) {
                 op = 'segment.box';
-                inputs.box = opts.box; // [x1, y1, x2, y2]
+                inputs.box = opts.box.map(v => v * scale); // [x1, y1, x2, y2]
             } else {
-                inputs.points = opts.points || [];
-                inputs.labels = opts.labels || (inputs.points.map(p => (p.positive === false ? 0 : 1)));
+                const points = opts.points || [];
+                inputs.points = points.map(p => (Array.isArray(p) ? p.map(v => v * scale) : p));
+                inputs.labels = opts.labels || (points.map(p => (p.positive === false ? 0 : 1)));
             }
             if (opts.session_id) {
                 inputs.session_id = opts.session_id;
@@ -188,13 +223,18 @@
          * Run YOLO object detection (`detect.objects`) and store interactive object bounding boxes.
          */
         async detectObjects(doc, compositePixels, opts = {}) {
-            const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
+            const { dataUrl: imageDataUrl, scale } = opts.image || { dataUrl: rgbaToPngDataUrl(compositePixels, doc.width, doc.height), scale: 1 };
             const res = await this._invokeOp('detect.objects', {
                 imageDataUrl,
                 conf: opts.conf ?? opts.confidence ?? 0.25,
                 model: opts.model || 'yolo11m-seg',
             }, opts.onProgress);
-            this.detectedObjects = Array.isArray(res.objects || res.detections) ? (res.objects || res.detections) : [];
+            const found = Array.isArray(res.objects || res.detections) ? (res.objects || res.detections) : [];
+            this.detectedObjects = found.map(item => ({
+                ...item,
+                bbox: item.bbox?.map(v => v / scale),
+                polygons: item.polygons?.map(polygon => polygon.map(point => point.map(v => v / scale))),
+            }));
             return this.detectedObjects;
         }
 
@@ -246,6 +286,7 @@
             if (!imgSrc) throw new Error('Upscale returned no image');
             const decoded = await decodeImageSrcToRgba(imgSrc);
             const target = commitTo(doc, opts);
+            target.resizeSaved(decoded.width, decoded.height);
             target.width = decoded.width;
             target.height = decoded.height;
             const layer = createRasterLayer({

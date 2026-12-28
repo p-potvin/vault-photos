@@ -378,7 +378,71 @@
         return blurAlpha1D(mask, w, h, 0.75);
     }
 
+    /**
+     * Remove specks and pinholes: every connected area smaller than `share` of what is selected is turned over.
+     * What an object segmentation returns often has some.
+     */
+    function removeSpecks(mask, w, h, share = 0.002) {
+        const out = new Uint8Array(mask);
+        const seen = new Uint8Array(w * h);
+        const stack = new Int32Array(w * h);
+        const selected = mask.reduce((count, v) => count + (v >= 128), 0);
+        const least = selected * share;
+        for (let first = 0; first < mask.length; first++) {
+            if (seen[first]) continue;
+            const on = mask[first] >= 128;
+            const same = i => !seen[i] && (mask[i] >= 128) === on;
+            // `stack` keeps the area's pixels: those below `next` are done
+            let size = 1;
+            stack[0] = first;
+            seen[first] = 1;
+            for (let next = 0; next < size; next++) {
+                const i = stack[next], x = i % w;
+                for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+                    if (j < 0 || j >= mask.length || !same(j)) continue;
+                    seen[j] = 1;
+                    stack[size++] = j;
+                }
+            }
+            if (size < least) for (let k = 0; k < size; k++) out[stack[k]] = on ? 0 : 255;
+        }
+        return out;
+    }
+
+    /**
+     * Color Range: `samples` are `{ r, g, b, subtract }`; `fuzziness` is how far from them a colour may be. A `range`
+     * of 'highlights', 'midtones' or 'shadows' selects by brightness instead.
+     */
+    function colorRangeMask(rgba, w, h, { samples = [], fuzziness = 40, range = 'sampled', invert = false } = {}) {
+        const mask = new Uint8Array(w * h);
+        const soft = Math.max(1, fuzziness);
+        const ramp = value => clamp(value, 0, 1);
+        const near = (list, p) => {
+            let best = Infinity;
+            for (const c of list) {
+                const dr = rgba[p] - c.r, dg = rgba[p + 1] - c.g, db = rgba[p + 2] - c.b;
+                best = Math.min(best, dr * dr + dg * dg + db * db);
+            }
+            return ramp(1.5 - Math.sqrt(best) / soft);
+        };
+        const wanted = samples.filter(c => !c.subtract), unwanted = samples.filter(c => c.subtract);
+        for (let i = 0; i < mask.length; i++) {
+            const p = i * 4;
+            let value;
+            if (range === 'sampled') value = near(wanted, p) * (1 - near(unwanted, p));
+            else {
+                const luma = 0.2126 * rgba[p] + 0.7152 * rgba[p + 1] + 0.0722 * rgba[p + 2];
+                const bright = ramp((luma - 170) / soft + 0.5), dark = ramp((85 - luma) / soft + 0.5);
+                value = range === 'highlights' ? bright : range === 'shadows' ? dark : 1 - Math.max(bright, dark);
+            }
+            mask[i] = Math.round((invert ? 1 - value : value) * rgba[p + 3]);
+        }
+        return mask;
+    }
+
     return {
+        removeSpecks,
+        colorRangeMask,
         createRectSelection,
         createEllipseSelection,
         createPolygonSelection,

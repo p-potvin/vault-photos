@@ -86,6 +86,7 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 /* Photo editor (0.7.0, docs/PLAN-20261219-EDITOR.md): tool column, the active tool's options docked beside it, the
    photo on neutral grey, layers and history on the right; \\ hides both panels; the photo strip is opt-in (F). */
 .editor-modal { display: none; position: fixed; inset: 0; z-index: 10001; flex-direction: row; overflow: hidden; background: var(--vwnr-bg); -webkit-app-region: no-drag; }
+@media (max-height: 820px) { .editor-rail :is(.rail-btn, .photo-tool) { height: 27px; } }
 .editor-rail .photo-tool.is-active { color: var(--vwnr-accent-text); }
 .editor-rail .photo-tool.is-active::before { background: var(--vwnr-surface-3); }
 .editor-rail .pe-ai-action-btn { color: var(--vwnr-accent-text); }

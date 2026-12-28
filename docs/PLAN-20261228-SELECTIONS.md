@@ -20,31 +20,37 @@ and behaviour follow Photoshop wherever the two differ. Continues phase 3 of `PL
 |---|---|---|
 | All, None, Invert | All (Ctrl+A), Deselect (Ctrl+D), Inverse (Ctrl+Shift+I) | done |
 | Float | Move tool: selected pixels stay afloat until the next action; or Layer via cut (Ctrl+Shift+J) | done |
-| By Color | Wand with Contiguous off; the Color Range dialog in phase 2 | part |
-| From Paths, To Path | Pen tool and paths | phase 3 |
-| Selection Editor | Quick mask (Q); Select and Mask in phase 2 | part |
+| By Color | Wand with Contiguous off; Color Range | done |
+| From Paths, To Path | Pen tool (P); Selection from path (Ctrl+Enter), Path from selection | done |
+| Selection Editor | Quick mask (Q); Select and Mask (Ctrl+Alt+R) | done |
 | Feather, Sharpen, Shrink, Grow, Border | Feather (Shift+F6), Harden edge, Contract, Expand, Border | done |
 | Remove Holes, Rounded Rectangle | same names | done |
-| Distort | Not in Photoshop; Transform Selection (phase 2) covers the useful part | phase 2 |
+| Distort | Not in Photoshop; Transform Selection covers the useful part | done |
 | Toggle Quick Mask | Q | done |
-| Save to Channel | Save / Load Selection | phase 2 |
+| Save to Channel | Save / Load Selection | done |
 
-## Phase 2: precise selections
+## Phase 2: precise selections (0.12.0, done)
 
-1. **Select and Mask:** one workspace with a live preview (on black, on white, overlay) and Smooth, Feather, Contrast,
-   Shift Edge; hair edges through Vision's `matte.refine`. `SelectionMask.refineEdge` holds the arithmetic.
-2. **Free Transform (Ctrl+T)** for layers and selected pixels, and Transform Selection for the outline.
-   `freeTransformLayer` in `transform-annotate.js` exists, without handles on the canvas.
-3. **Color Range** with fuzziness and a preview.
-4. **Save / Load Selection** as named channels, kept in the project file.
-5. **Object selection:** click or box an object (SAM). Vision answers a second click in about 0.1 s; only the text
-   prompt is in the interface today. Detected objects (`detectObjects`, no caller yet) as one-click selections.
+1. **Select and Mask (Ctrl+Alt+R):** live preview (overlay, outline, on black, on white, black and white) with Edge
+   radius, Smooth, Feather, Contrast and Shift edge; Refine hair through Vision's `matte.refine`; result to a
+   selection, a layer mask or a new layer. `SelectionMask.refineMask` holds the arithmetic.
+2. **Free Transform (Ctrl+T)** for layers and selected pixels, **Transform Selection** for the outline: handles on the
+   canvas or exact numbers, flip and rotate. Enter applies, Esc cancels. Groups are refused. No skew or perspective.
+3. **Color Range:** sampled colors with fuzziness, or highlights, midtones, shadows.
+4. **Save / Load Selection:** named, listed at the right, kept in the project file and following crop, resize, rotate, flip.
+5. **Object selection:** click an object or box it (SAM), or Find objects and pick one. Vision keeps one large model
+   loaded, so the first click after another AI tool takes 15 to 20 s, the next ones about 0.1 s. A found object uses the
+   detector's own outline, brought to the edge in the photo, and so needs no second model.
 
-## Phase 3: paths
+## Phase 3: paths (0.12.0, done)
 
-Pen tool, path to selection and back, stroke a path. A project-format change, so it comes last.
+Pen tool (P), Photoshop's way: click for corners, drag for curves, click the first point to close, Ctrl moves, Alt
+converts. Path to selection and back, stroke and fill a path. Paths are listed with the saved selections.
+
+Only a project (`.vpdoc`) keeps saved selections and paths; PSD and ORA files do not carry them.
 
 ## Speed
 
-A 12 MP document redraws in about 50 ms per opaque layer on the CPU. If phase 2's live previews need more, draw the
-layers with WebGL2 rather than tuning the loop further.
+A 12 MP document redraws in about 50 ms per opaque layer on the CPU. On a 12 MP photo (Mon 28 Dec): dragging a
+transform or a Select and Mask slider about 32 ms a frame, applying Select and Mask 0.9 s, Color Range 0.4 s. The
+WebGL2 redraw was not needed.

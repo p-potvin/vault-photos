@@ -3,80 +3,11 @@
 /** Selections, clipboard and moving, driven with the mouse and keyboard in the real app (mock gateway, own profile). */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const http = require('node:http');
-const { _electron } = require('playwright');
+const { openEditor } = require('./helpers/editor-app');
 const AxeBuilder = require('@axe-core/playwright').default;
 
 test('selections can be made, edited, cut, copied, pasted and moved', { timeout: 90000 }, async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-photos-select-'));
-    const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const gateway = `http://127.0.0.1:${server.address().port}`;
-    let app;
-    t.after(async () => {
-        // Not close(): it would wait on the unsaved-changes question
-        const closed = app?.waitForEvent('close');
-        await app?.evaluate(({ app: main }) => main.exit(0)).catch(() => {});
-        await closed;
-        server.closeAllConnections();
-        server.close();
-        await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    });
-    app = await _electron.launch({
-        ...(process.env.VAULT_PHOTOS_PACKAGED
-            ? { executablePath: process.env.VAULT_PHOTOS_PACKAGED }
-            : { args: ['.'], cwd: path.join(__dirname, '..') }),
-        env: { ...process.env, RAGGAE_URL: gateway, RAGGAE_READ_URL: gateway, VAULT_PHOTOS_TEST_USER_DATA: dir },
-    });
-    const page = await app.firstWindow();
-    // The window opens on a real desktop: someone moving the mouse there must not join the drags below
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true));
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForLoadState('load');
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-
-    // A 200x100 picture: red on the left half, blue on the right
-    await page.evaluate(() => {
-        const c = document.createElement('canvas');
-        c.width = 200; c.height = 100;
-        const g = c.getContext('2d');
-        g.fillStyle = '#ff0000'; g.fillRect(0, 0, 100, 100);
-        g.fillStyle = '#0000ff'; g.fillRect(100, 0, 100, 100);
-        window.sanitizePath = () => c.toDataURL();
-        window.photoBoxes = async () => [];
-        window.openPhotoEditor({ path: 'halves.png', name: 'halves.png' });
-    });
-    await page.waitForFunction(() => document.getElementById('photo-editor-canvas').width === 200);
-
-    const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-    const pixel = async (x, y) => {
-        await settle();
-        return page.locator('#photo-editor-canvas').evaluate((c, p) => [...c.getContext('2d').getImageData(p[0], p[1], 1, 1).data], [x, y]);
-    };
-    const at = async (x, y) => {
-        const box = await page.locator('#photo-editor-canvas').boundingBox();
-        return [box.x + (x / 200) * box.width, box.y + (y / 100) * box.height];
-    };
-    const drag = async (x0, y0, x1, y1, keys = []) => {
-        await page.mouse.move(...await at(x0, y0));
-        for (const key of keys) await page.keyboard.down(key);
-        await page.mouse.down();
-        await page.mouse.move(...await at((x0 + x1) / 2, (y0 + y1) / 2));
-        await page.mouse.move(...await at(x1, y1));
-        await page.mouse.up();
-        for (const key of keys) await page.keyboard.up(key);
-    };
-    const texts = async selector => { await settle(); return page.locator(selector).allTextContents(); };
-    const steps = () => texts('#photo-editor-history button');
-    const layers = () => texts('#photo-editor-layers .editor-layer__name');
-    const menu = async (button, command) => {
-        await page.click(button);
-        await page.click(`.pe-menu [data-command="${command}"]`);
-    };
+    const { app, page, errors, settle, pixel, at, drag, texts, steps, layers, menu } = await openEditor(t);
     const RED = [255, 0, 0, 255], BLUE = [0, 0, 255, 255], NOTHING = [0, 0, 0, 0];
 
     // A selection alone is an undo step, but nothing to save

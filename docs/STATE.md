@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Mon, 28 Dec 2026 (v0.11.0: selections can be used and edited; editor and Vision review fixes)
+Last updated: Mon, 28 Dec 2026 (v0.12.0: Free Transform, Select and Mask, object selection, pen tool)
 
 ## Mandate
 
@@ -13,6 +13,14 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.12.0** (Mon 28 Dec), phases 2 and 3 of `docs/PLAN-20261228-SELECTIONS.md`, which is now complete: Free Transform,
+  Transform Selection, Select and Mask, Color Range, saved selections, object selection, pen tool and paths.
+  `modes.js` holds the canvas modes (Enter applies, Esc cancels, any other action applies first), `tools/transform.js`
+  and `paths.js` the arithmetic, `pen.js` the pen, `panel.js` the panel controls.
+  Fixed: a saved project (`.vpdoc`) lost layer masks, clipping and the settings of adjustment, text and shape layers.
+  Projects saved before 0.12.0 do not have them in the file, so they cannot be recovered.
+  UI tests run in a window placed off the screen (`VAULT_PHOTOS_TEST_SHOW=1` shows it); `tests/helpers/editor-app.js`
+  opens the editor for a test.
 - **0.11.0** (Mon 28 Dec), phase 1 of `docs/PLAN-20261228-SELECTIONS.md`: Edit and Select menus, clipboard, Move tool,
   quick mask, Photoshop shortcuts. `commands.js` is the one table behind menus and keys, `clipboard.js` the pixel work,
   `menu.js` the menus. Undo steps hold document and selection and share unchanged pixels (1 GB budget).
@@ -89,8 +97,6 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Next actions
 
-- **Selections phase 2** (`docs/PLAN-20261228-SELECTIONS.md`): Select and Mask, Free Transform, Color Range, saved
-  selections, click-to-select objects.
 0. **Editor redesign: `docs/PLAN-20261219-EDITOR.md`** (interview with michael, Sat 19 Dec): light neutral theme,
    tools left with their options docked beside them, layers + history on the right, AI as local services through
    vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7.0, light theme + layout) shipped Sat 19 Dec, phase 2 (layer document) in 0.10.0; the version numbers in the plan are taken.

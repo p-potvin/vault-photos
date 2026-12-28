@@ -26,6 +26,20 @@ const { checkSidecarValidity } = require('./imagemagick');
 const VPDOC_MIMETYPE = 'application/x-vault-photos-document';
 const VPDOC_SCHEMA_VERSION = 1;
 
+// What the editor itself keeps on a layer and on the document, next to what every format has
+const LAYER_EXTRAS = ['params', 'textMeta', 'shapeMeta'];
+const DOCUMENT_EXTRAS = ['name', 'background', 'liveAdjustments', 'activeLayerId'];
+const pick = (from, names) => Object.fromEntries(names.filter(name => from[name] !== undefined).map(name => [name, from[name]]));
+
+/** Typed arrays, such as a colour table, survive JSON as base64. */
+const TYPED = { Float32Array, Uint8Array, Uint8ClampedArray };
+const packTyped = (key, value) => (ArrayBuffer.isView(value) && TYPED[value.constructor.name]
+    ? { typed: value.constructor.name, base64: Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64') }
+    : value);
+const unpackTyped = (key, value) => (value && typeof value.base64 === 'string' && Object.hasOwn(TYPED, value.typed)
+    ? new TYPED[value.typed](new Uint8Array(Buffer.from(value.base64, 'base64')).buffer)
+    : value);
+
 function serializeVpdocLayers(layers, state) {
     if (!Array.isArray(layers)) return [];
     const manifestLayers = [];
@@ -128,6 +142,7 @@ function serializeVpdocLayers(layers, state) {
             adjustmentData: layer.adjustmentData || null,
             effects: layer.effects || null,
             metadata: layer.metadata || null,
+            ...pick(layer, LAYER_EXTRAS),
         });
     }
 
@@ -231,6 +246,7 @@ function hydrateVpdocLayers(manifestLayers, files, warnings) {
         if (item.adjustmentData) layer.adjustmentData = item.adjustmentData;
         if (item.effects) layer.effects = item.effects;
         if (item.metadata) layer.metadata = item.metadata;
+        Object.assign(layer, pick(item, LAYER_EXTRAS));
 
         out.push(layer);
     }
@@ -269,6 +285,14 @@ async function writeVpdocDocument(doc, outPath = null, options = {}) {
 
     const manifestLayers = serializeVpdocLayers(doc.layers || [], state);
 
+    // Saved selections, one picture each
+    const channels = (doc.channels || []).map(({ id, name, width, height, data }, index) => {
+        const src = `channels/channel_${index + 1}.png`;
+        const png = encodeRgbaToPng(normalizeMaskRgba(data, width, height), width, height);
+        entries[src] = [new Uint8Array(png.buffer, png.byteOffset, png.byteLength), { level: 0 }];
+        return { id, name, src };
+    });
+
     let hasHdrFloat = false;
     if (doc.hdrFloatData instanceof Float32Array && doc.hdrFloatData.length >= doc.width * doc.height * 4) {
         hasHdrFloat = true;
@@ -295,11 +319,14 @@ async function writeVpdocDocument(doc, outPath = null, options = {}) {
         layers: manifestLayers,
         guides: Array.isArray(doc.guides) ? doc.guides : [],
         selections: doc.selections || null,
+        channels,
+        paths: Array.isArray(doc.paths) ? doc.paths : [],
         history: Array.isArray(doc.history) ? doc.history : [],
         metadata: doc.metadata || {},
+        ...pick(doc, DOCUMENT_EXTRAS),
     };
 
-    entries['manifest.json'] = [strToU8(JSON.stringify(manifest, null, 2)), { level: 6 }];
+    entries['manifest.json'] = [strToU8(JSON.stringify(manifest, packTyped, 2)), { level: 6 }];
 
     const mergedRgba = compositeDocumentToRgba(doc);
     const mergedPng = encodeRgbaToPng(mergedRgba, doc.width, doc.height, { dpi, iccProfile: iccBuf });
@@ -357,7 +384,7 @@ async function readVpdocDocument(filePathOrBuffer, options = {}) {
         throw new Error('Invalid .vpdoc archive: missing manifest.json');
     }
 
-    const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'));
+    const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'), unpackTyped);
     if (!manifest || !manifest.width || !manifest.height || manifest.width <= 0 || manifest.height <= 0) {
         throw new Error('Invalid .vpdoc manifest dimensions');
     }
@@ -377,6 +404,19 @@ async function readVpdocDocument(filePathOrBuffer, options = {}) {
         : buildStandardIccProfile(colorSpace).toString('base64');
 
     const layers = hydrateVpdocLayers(manifest.layers || [], files, warnings);
+
+    const channels = [];
+    for (const { id, name, src } of Array.isArray(manifest.channels) ? manifest.channels : []) {
+        const buffer = files[src] && Buffer.from(files[src]);
+        if (!buffer || !isPngBuffer(buffer)) {
+            warnings.push(`Missing or invalid saved selection "${name}" (${src}).`);
+            continue;
+        }
+        const { width, height, rgbaBuffer } = decodePngToRgba(buffer);
+        const data = new Uint8Array(width * height);
+        for (let i = 0; i < data.length; i++) data[i] = rgbaBuffer[i * 4];
+        channels.push({ id, name, width, height, data });
+    }
 
     let hdrFloatData = null;
     if (manifest.hasHdrFloat && files['hdr/scene.f32']) {
@@ -399,12 +439,15 @@ async function readVpdocDocument(filePathOrBuffer, options = {}) {
         layers,
         guides: Array.isArray(manifest.guides) ? manifest.guides : [],
         selections: manifest.selections || null,
+        channels,
+        paths: Array.isArray(manifest.paths) ? manifest.paths : [],
         history: Array.isArray(manifest.history) ? manifest.history : [],
         metadata: {
             ...(manifest.metadata || {}),
             format: 'vpdoc',
             schemaVersion: manifest.schemaVersion || 1,
         },
+        ...pick(manifest, DOCUMENT_EXTRAS),
         warnings,
     };
 }
