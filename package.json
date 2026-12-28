@@ -1,6 +1,6 @@
 {
   "name": "vault-photos",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Windows photo library and editor",
   "author": "VaultWares",
   "repository": {
@@ -33,11 +33,11 @@
       "vaultwares-themes/vaultnoir/vaultnoir.css",
       "vaultwares-themes/vaultnoir/tokens.css",
       "vaultwares-themes/vaultnoir/fonts/**",
-      "public/assets/icons/vaultwares-favicon-gold-filled-256.ico"
+      "vaultwares-themes/assets/icons/vaultwares-favicon-gold-filled-256.ico"
     ],
     "win": {
       "target": "nsis",
-      "icon": "public/assets/icons/vaultwares-favicon-gold-filled-256.ico"
+      "icon": "vaultwares-themes/assets/icons/vaultwares-favicon-gold-filled-256.ico"
     }
   },
   "dependencies": {

@@ -167,6 +167,35 @@
         'Smart segmentation, background removal and restoration.': 'Segmentation intelligente, suppression de l’arrière-plan et restauration.',
         'New canvas': 'Nouveau canevas', 'Resize image': 'Redimensionner l’image', 'Resize canvas': 'Redimensionner le canevas',
         'Color profile': 'Profil colorimétrique', 'Export as': 'Exporter sous',
+        // Edit and Select commands
+        'Hand': 'Main', 'All': 'Tout', 'Deselect': 'Désélectionner', 'Reselect': 'Resélectionner', 'Inverse': 'Intervertir',
+        'Layer pixels': 'Pixels du calque', 'Feather': 'Contour progressif', 'Feather…': 'Contour progressif…', 'Harden edge': 'Durcir le contour',
+        'Smooth': 'Lisser', 'Smooth…': 'Lisser…', 'Expand': 'Dilater', 'Expand…': 'Dilater…', 'Contract': 'Contracter', 'Contract…': 'Contracter…',
+        'Border': 'Bordure', 'Border…': 'Bordure…', 'Remove holes': 'Supprimer les trous', 'Rounded rectangle': 'Rectangle arrondi',
+        'Rounded rectangle…': 'Rectangle arrondi…', 'Quick mask': 'Masque rapide',
+        'Layer mask from selection': 'Masque de calque d’après la sélection', 'Select all': 'Tout sélectionner',
+        'Selection from layer': 'Sélection d’après le calque', 'Selection from mask': 'Sélection d’après le masque',
+        'Selection to mask': 'Sélection vers masque', 'Selection': 'Sélection', 'Copy': 'Copier', 'Copy merged': 'Copier avec fusion',
+        'Cut': 'Couper', 'Paste': 'Coller', 'Paste in place': 'Coller sur place', 'Paste into': 'Coller dedans',
+        'Paste into selection': 'Coller dans la sélection', 'Fill': 'Remplir', 'Fill with brush color': 'Remplir avec la couleur du pinceau',
+        'Fill with background color': 'Remplir avec la couleur d’arrière-plan', 'Remove object (AI fill)': 'Supprimer l’objet (remplissage IA)',
+        'Stroke': 'Contour', 'Stroke selection': 'Tracer le contour', 'Stroke selection…': 'Tracer le contour…',
+        'Layer via copy': 'Calque par copier', 'Layer via cut': 'Calque par couper', 'Crop to selection': 'Rogner selon la sélection',
+        'Pasted': 'Collé', 'Radius (px)': 'Rayon (px)', 'By (px)': 'De (px)', 'Width (px)': 'Épaisseur (px)', 'Radius (%)': 'Rayon (%)',
+        'Tolerance': 'Tolérance', 'Contiguous': 'Pixels contigus', 'Selection feather': 'Contour progressif de la sélection',
+        'Background color': 'Couleur d’arrière-plan', 'Move layer': 'Déplacer le calque', 'Move selection': 'Déplacer la sélection',
+        'Move selection outline': 'Déplacer le contour de sélection', 'Duplicate selection': 'Dupliquer la sélection',
+        'Paint mask': 'Peindre le masque', 'Layer mask': 'Masque de calque', 'Nothing to paste': 'Rien à coller',
+        'Make a selection first': 'Faites d’abord une sélection', 'No earlier selection to bring back': 'Aucune sélection précédente à rétablir',
+        'The selected area is empty on this layer': 'La zone sélectionnée est vide sur ce calque', 'This layer is empty': 'Ce calque est vide',
+        'This layer is locked': 'Ce calque est verrouillé', 'This layer has no pixels to edit': 'Ce calque n’a aucun pixel à modifier',
+        'This layer has no pixels to move': 'Ce calque n’a aucun pixel à déplacer',
+        'No pixel is more than half selected, so the outline is hidden': 'Aucun pixel n’est sélectionné à plus de la moitié : le contour est masqué',
+        'Alt-click the area to copy from first': 'Cliquez d’abord sur la zone source en maintenant Alt',
+        'Clone source set': 'Source de duplication définie', 'Another AI job is still running': 'Une autre tâche IA est en cours',
+        'Drag to move the layer or the selected pixels. Alt copies them, arrow keys nudge.': 'Glissez pour déplacer le calque ou les pixels sélectionnés. Alt les copie, les flèches les décalent.',
+        'Shift adds, Alt subtracts, both intersect. Drag inside a selection to move it.': 'Maj ajoute, Alt soustrait, les deux croisent. Glissez dans une sélection pour la déplacer.',
+        'Quick mask: paint to mask, hold Alt to unmask, Q to finish.': 'Masque rapide : peignez pour masquer, Alt pour démasquer, Q pour terminer.',
     };
     const textState = new WeakMap();
     const attributeState = new WeakMap();
@@ -190,6 +219,11 @@
         if (renamePerson) return `Renommer ${renamePerson[1]} :`;
         const sentTo = /^Sent to KFC: not (.+)$/.exec(value);
         if (sentTo) return `Envoyé à KFC : pas ${sentTo[1]}`;
+        const job = /^(.+?) (done|cancelled|failed: (.*))$/.exec(value);
+        if (job && qc[job[1]]) {
+            const outcome = job[2] === 'done' ? 'terminé' : job[2] === 'cancelled' ? 'annulé' : `échec : ${translate(job[3])}`;
+            return `${qc[job[1]]} : ${outcome}`;
+        }
         const prefixes = [
             ['People unavailable: ', 'Personnes indisponibles : '],
             ['Photo details unavailable: ', 'Détails de la photo indisponibles : '],
@@ -207,6 +241,8 @@
             ['Could not save settings: ', 'Impossible d’enregistrer les paramètres : '],
             ['Saved copy: ', 'Copie enregistrée : '],
             ['Save failed: ', 'Échec de l’enregistrement : '],
+            ['Paste failed: ', 'Échec du collage : '],
+            ['Clipboard failed: ', 'Échec du presse-papiers : '],
         ];
         for (const [source, target] of prefixes) if (value.startsWith(source)) return target + value.slice(source.length);
         return value;

@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, ipcMain, dialog, nativeImage, shell } = require('electron');
+const { createEditorClipboard } = require('./src/editor/system-clipboard');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -328,6 +329,13 @@ function registerIpc() {
 
     // ── Editor Multi-Format Import/Export, Color Profile & AI Vision Bridge ─
     const aiBridge = new AiBridge();
+    const editorClipboard = createEditorClipboard({
+        // Tests run on the operator's desktop: they get a clipboard of their own
+        clipboard: process.env.VAULT_PHOTOS_TEST_USER_DATA ? null : clipboard,
+        nativeImage,
+    });
+    ipcMain.handle('editor:clipboard-write', (_event, png) => editorClipboard.write(png));
+    ipcMain.handle('editor:clipboard-read', () => editorClipboard.read());
     ipcMain.handle('editor:formats', () => (editorFormats ? editorFormats.listSupportedFormats() : []));
     ipcMain.handle('editor:open-dialog', async (_event, opts = {}) => {
         const filters = editorFormats

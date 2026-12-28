@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Sun, 27 Dec 2026 00:20 (v0.10.0: Photoshop Express+ editor, Ghostscript PDF raster import, BiRefNet-Lite default)
+Last updated: Mon, 28 Dec 2026 (v0.11.0: selections can be used and edited; editor and Vision review fixes)
 
 ## Mandate
 
@@ -13,6 +13,15 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.11.0** (Mon 28 Dec), phase 1 of `docs/PLAN-20261228-SELECTIONS.md`: Edit and Select menus, clipboard, Move tool,
+  quick mask, Photoshop shortcuts. `commands.js` is the one table behind menus and keys, `clipboard.js` the pixel work,
+  `menu.js` the menus. Undo steps hold document and selection and share unchanged pixels (1 GB budget).
+  Fixed after a review of 0.10.0: Enhance details and AI denoise never reached Vision (it refused `fidelity`) and quietly
+  fell back to ImageMagick; that stand-in is now used only when the service is offline, and the editor says so. AI
+  results no longer land on another photo, and Cancel works. Save with Compare on saved the original. Gradient,
+  dodge / burn strength, gamut warning and painting on moved masks work. The installer icon was a file outside git.
+- **Vision must be running** for the AI panel (vault-commander's conductor, `vision` on 7717). It was not running on
+  the PC on Mon 28 Dec. All its operations were checked live from the editor that day.
 - **0.10.0** (Sun 27 Dec): modular Photoshop Express+ editor (`renderer/editor/**`,
   `src/editor/**`) with layered documents, 16 blend modes, WebGL2/CPU filters, selections/retouch/transform tools, AI vision
   bridge (`birefnet-lite` default for `background.remove`, `rmbg-2.0` selectable via `#pe-ai-bg-model`), and multi-format
@@ -80,9 +89,12 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Next actions
 
+- **Selections phase 2** (`docs/PLAN-20261228-SELECTIONS.md`): Select and Mask, Free Transform, Color Range, saved
+  selections, click-to-select objects.
 0. **Editor redesign: `docs/PLAN-20261219-EDITOR.md`** (interview with michael, Sat 19 Dec): light neutral theme,
    tools left with their options docked beside them, layers + history on the right, AI as local services through
-   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7.0, light theme + layout) shipped Sat 19 Dec; phase 2 (layer document) next; the version numbers in the plan are taken.
+   vault-commander's conductor (new `vision` service), selections first. Phase 1 (0.7.0, light theme + layout) shipped Sat 19 Dec, phase 2 (layer document) in 0.10.0; the version numbers in the plan are taken.
+
 Follow `docs/PLAN-20261212-CATALOG.md` in its order: 0 -> 1 -> 2 -> 6 -> 3 -> **4** -> 5 -> 7 -> 9 -> 8 -> 10
 (9 face-aware retouching and 10 shaders / 3D added Sun 13 Dec; model shortlist in the plan's Appendix A).
 
