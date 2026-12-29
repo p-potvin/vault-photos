@@ -128,8 +128,10 @@ enum HairFix {
         let solidHair = hair.grown(by: -thin).grown(by: thin), solidPerson = person.grown(by: -thin).grown(by: thin)
         // The person's outline also holds fingers and glasses: there, only what is thinner still counts as a strand
         let strands = hair.thinParts(thin).combined(with: person.thinParts(max(1, thin / 3)), .add)
-        // Faint strands count in full, the grain of a soft edge not at all
+        // Faint strands count in full, the grain of a soft edge not at all; nor does a round edge, which leaves a pixel or so
         let marked = Mask(width: hair.width, height: hair.height, values: strands.values.map { UInt8(clamp((Int($0) - 24) * 255 / 72, 0, 255)) })
+            .combined(with: solidHair.grown(by: 2), .subtract)
+            .combined(with: solidPerson.grown(by: 2), .subtract)
         guard !marked.isEmpty else { return marked }
         return marked.combined(with: solidHair.grown(by: reach), .intersect)
             .grown(by: 2)
