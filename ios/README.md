@@ -51,8 +51,8 @@ copy, so the original keeps them.
 - `.vpdoc` projects go both ways between phone and desktop; layer groups are opened up. PSD keeps layers and masks, not
   adjustments. The export list shows only what the phone can write; ORA and WebP are desktop only.
 - Effects follow the desktop's formulas through Core Image and may differ slightly from it. Colour work is the same.
-- **AI > Describe** changes the picture by words. It needs `image.edit` in Vision, which has no model for it yet; the page
-  says so.
+- **AI > Describe** changes the picture by words. It needs Vision 0.5.0 (`image.edit`); with an older one the page says
+  the PC has no model. An edit takes 20 to 40 s and is made at one megapixel: select a part first to keep the rest sharp.
 - Vision gives no percentage here, and Stop drops the request without ending the work on the PC.
 - Files on the PC can't be deleted from the phone, looked-at photos aren't sent as taste, and a Live Photo from the PC shows
   as a still.

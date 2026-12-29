@@ -18,7 +18,7 @@ and People through the vault-raggae gateway and works on local folders when the 
   the viewer, a long press no longer crashes, and nothing closes the editor but its own button. **`.refreshable` goes on
   the list itself, before `.fullScreenCover` or `.sheet`**: a screen opened from under it inherits it, so every bar in
   the editor bounced, and a pull there reloaded the list, emptied it and closed viewer and editor. Menus and long-press
-  previews get the app's model handed over. Next: `image.edit` in Vision (Flux.2 Klein 4B) for AI > Describe.
+  previews get the app's model handed over. AI > Describe needs `image.edit` in Vision 0.5.0 (Flux.2 Klein 4B).
 - **0.12.0** (Mon 28 Dec), phases 2 and 3 of `docs/PLAN-20261228-SELECTIONS.md`, which is now complete: Free Transform,
   Transform Selection, Select and Mask, Color Range, saved selections, object selection, pen tool and paths.
   `modes.js` holds the canvas modes (Enter applies, Esc cancels, any other action applies first), `tools/transform.js`
