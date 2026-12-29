@@ -9,6 +9,8 @@ struct PhotoGrid<Header: View>: View {
     var byDay = false
     var context = GridContext.plain
     var emptyTitle: LocalizedStringKey = "No photos"
+    /// Told when choosing several starts and ends.
+    var onChoosing: (Bool) -> Void = { _ in }
     @ViewBuilder var header: () -> Header
 
     @State private var choosing = false
@@ -48,6 +50,9 @@ struct PhotoGrid<Header: View>: View {
             }
             footer
         }
+        // On the list itself, before the viewer is attached: screens opened from below this line would get it too, and
+        // every scroll view in them, the editor's bars included, would then bounce and reload the list behind them
+        .refreshable { await feed.restart() }
         .scrollEdgeEffectStyle(.soft, for: .all)
         .simultaneousGesture(MagnifyGesture().onChanged { value in
             let start = columnsAtPinch ?? app.settings.columns
@@ -70,7 +75,9 @@ struct PhotoGrid<Header: View>: View {
             ViewerView(feed: feed, start: photo)
                 .navigationTransition(.zoom(sourceID: photo.id, in: zoom))
         }
-        .refreshable { await feed.restart() }
+        .onChange(of: choosing) { onChoosing(choosing) }
+        .onDisappear { onChoosing(false) }
+        .onAppear { onChoosing(choosing) }
     }
 
     private func tile(_ photo: PhotoRef) -> some View {
@@ -98,7 +105,8 @@ struct PhotoGrid<Header: View>: View {
         .matchedTransitionSource(id: photo.id, in: zoom)
         .accessibilityLabel(PhotoText.label(photo))
         .accessibilityAddTraits(chosen.contains(photo) ? .isSelected : [])
-        .contextMenu { PhotoMenu(photos: [photo], context: context, feed: feed) } preview: { Thumbnail(photo: photo, width: 960, fit: true).frame(minWidth: 280, minHeight: 280) }
+        // The system shows the menu and its picture outside this screen, where the app's model is missing unless it is handed over
+        .contextMenu { PhotoMenu(app: app, photos: [photo], context: context, feed: feed) } preview: { Thumbnail(photo: photo, width: 960, fit: true).frame(minWidth: 280, minHeight: 280).environment(app) }
         .task { await feed.near(photo) }
     }
 
@@ -161,7 +169,7 @@ enum PhotoText {
 
 /// The same actions for one photo or many: in the long press menu, in the viewer, and under a choice.
 struct PhotoMenu: View {
-    @Environment(AppModel.self) private var app
+    let app: AppModel
     let photos: [PhotoRef]
     var context: GridContext
     var feed: PhotoFeed?
@@ -220,17 +228,17 @@ struct SelectionBar: View {
     var body: some View {
         GlassEffectContainer {
             HStack {
-                Button { share() } label: { if preparing { ProgressView() } else { Image(systemName: "square.and.arrow.up") } }
+                Button { share() } label: { Group { if preparing { ProgressView() } else { Image(systemName: "square.and.arrow.up") } }.barButton() }
                     .accessibilityLabel("Share").disabled(chosen.isEmpty || preparing)
                 Spacer()
                 Text(chosen.isEmpty ? "Select photos" : "\(chosen.count) selected").font(.subheadline.weight(.semibold))
                 Spacer()
-                Menu { PhotoMenu(photos: feed.photos.filter(chosen.contains), context: context, feed: feed, done: finish) } label: { Image(systemName: "ellipsis") }
+                Menu { PhotoMenu(app: app, photos: feed.photos.filter(chosen.contains), context: context, feed: feed, done: finish) } label: { Image(systemName: "ellipsis").barButton() }
                     .accessibilityLabel("More").disabled(chosen.isEmpty)
             }
             .font(.title3)
-            .padding(.horizontal, 20).frame(height: 54)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .padding(.horizontal, 8).frame(height: 54)
+            .glassEffect(.regular, in: .capsule)
         }
         .padding(.horizontal, 20).padding(.bottom, 4)
         .sheet(item: $sharing) { ShareSheet(files: $0) }
@@ -242,6 +250,17 @@ struct SelectionBar: View {
             defer { preparing = false }
             do { sharing = try await SharedFiles(photos: feed.photos.filter(chosen.contains), images: app.images) } catch { app.problem = words(for: error) }
         }
+    }
+}
+
+extension View {
+    /// The whole square takes the tap, not only the lines of the symbol.
+    func barButton() -> some View { frame(width: 48, height: 48).contentShape(Rectangle()) }
+
+    /// For a scroll view that goes left and right only. It is as high as what it holds, so there is nothing to scroll up
+    /// or down, and it doesn't bounce that way either.
+    func sidewaysOnly() -> some View {
+        scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .vertical).fixedSize(horizontal: false, vertical: true)
     }
 }
 

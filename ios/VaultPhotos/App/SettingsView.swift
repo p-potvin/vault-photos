@@ -35,6 +35,9 @@ struct SettingsView: View {
                     Stepper("Seconds per slide: \(Int(app.settings.slideSeconds))", value: $app.settings.slideSeconds, in: 2...20, step: 1)
                 }
                 Section {
+                    Toggle("Save projects automatically", isOn: $app.settings.autosave)
+                } header: { Text("Editor") } footer: { Text("A few seconds after each change, and when you close the editor. Without it, closing asks first.") }
+                Section {
                     Button("Import from the desktop app") { importing = true }
                     if let imported { Text("\(imported) photos added to your favourites, hidden photos and albums") }
                     if let importProblem { Text(verbatim: importProblem).foregroundStyle(.red) }

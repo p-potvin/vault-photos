@@ -92,6 +92,10 @@ struct VisionClient: Sendable {
         try await run("inpaint.remove", ["image": Self.uri(image), "mask": Self.uri(mask), "dilate": grow, "feather": feather]).image()
     }
 
+    func edit(_ image: Data, words: String) async throws -> Data {
+        try await run("image.edit", ["image": Self.uri(image), "prompt": words]).image()
+    }
+
     func upscale(_ image: Data, times: Double, model: String?) async throws -> Data {
         var body: [String: Any] = ["image": Self.uri(image), "outscale": times]
         if let model { body["model"] = model }

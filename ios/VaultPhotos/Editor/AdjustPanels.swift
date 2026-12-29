@@ -6,7 +6,8 @@ struct ToolPanel: View {
     @Bindable var model: EditorModel
     @Binding var panel: EditorView.Panel?
 
-    private var tall: Bool { [.adjust, .effects].contains(model.tool) }
+    /// High enough for every row a tool has: a bar that is squeezed would scroll up and down inside itself.
+    private var height: CGFloat { switch model.tool { case .adjust, .effects: return 236; case .select: return 222; case .retouch: return 192; default: return 176 } }
 
     var body: some View {
         Group {
@@ -25,7 +26,7 @@ struct ToolPanel: View {
             case .ai: AIPanel(model: model, panel: $panel)
             }
         }
-        .frame(height: tall ? 236 : 176)
+        .frame(height: height)
         .animation(.snappy, value: model.tool)
     }
 }
@@ -61,6 +62,9 @@ struct AdjustPanel: View {
     enum Page: String, CaseIterable, Identifiable {
         case light = "Light", color = "Colour", curves = "Curves", levels = "Levels", mix = "Colour mix", balance = "Balance", split = "Split toning", mixer = "Channels", mono = "Black & white", detail = "Detail"
         var id: String { rawValue }
+        var part: AdjustParams.Part {
+            switch self { case .light: return .light; case .color: return .color; case .curves: return .curves; case .levels: return .levels; case .mix: return .mix; case .balance: return .balance; case .split: return .split; case .mixer: return .mixer; case .mono: return .mono; case .detail: return .detail }
+        }
     }
 
     @Bindable var model: EditorModel
@@ -70,6 +74,7 @@ struct AdjustPanel: View {
         VStack(spacing: 6) {
             HStack(spacing: 0) {
                 Button("Auto", systemImage: "wand.and.stars") { model.autoEnhance() }.font(.footnote).buttonStyle(.bordered).buttonBorderShape(.capsule).padding(.leading, 14)
+                ResetMenu(model: model, page: page.part, all: Page.allCases.map(\.part)).padding(.leading, 6)
                 Chips(items: Page.allCases, chosen: $page) { (LocalizedStringKey($0.rawValue), nil) }
             }
             ScrollView {
@@ -370,7 +375,7 @@ struct LooksPanel: View {
                 }
                 .padding(.horizontal, 14)
             }
-            .scrollIndicators(.hidden).frame(height: 98)
+            .frame(height: 98).sidewaysOnly()
             VStack(spacing: 0) {
                 if model.params.lut != nil {
                     HStack {
@@ -378,7 +383,11 @@ struct LooksPanel: View {
                         Button("Remove LUT", systemImage: "xmark") { model.params.lut = nil; model.params.lutIntensity = 1; model.settle(false) }.labelStyle(.iconOnly)
                     }
                 } else { ValueSlider(title: "Strength", value: $model.params.presetIntensity, range: 0...1, neutral: 1) { model.settle($0) }.disabled(model.params.preset == "none") }
-                Button("Import a .cube LUT", systemImage: "square.and.arrow.down") { importing = true }.font(.footnote)
+                HStack {
+                    Button("Import a .cube LUT", systemImage: "square.and.arrow.down") { importing = true }.font(.footnote)
+                    Spacer()
+                    ResetMenu(model: model, page: .looks, all: [.looks])
+                }
             }
             .padding(.horizontal, 16)
         }
@@ -411,7 +420,10 @@ struct LooksPanel: View {
 }
 
 struct EffectsPanel: View {
-    enum Page: String, CaseIterable, Identifiable { case blur = "Blur", warp = "Warp", style = "Style", frame = "Frame"; var id: String { rawValue } }
+    enum Page: String, CaseIterable, Identifiable { case blur = "Blur", warp = "Warp", style = "Style", frame = "Frame"
+        var id: String { rawValue }
+        var part: AdjustParams.Part { switch self { case .blur: return .blur; case .warp: return .warp; case .style: return .style; case .frame: return .frame } }
+    }
     @Bindable var model: EditorModel
     @State private var page = Page.blur
     @State private var amount = 0.5
@@ -419,7 +431,10 @@ struct EffectsPanel: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Chips(items: Page.allCases, chosen: $page) { (LocalizedStringKey($0.rawValue), nil) }
+            HStack(spacing: 0) {
+                ResetMenu(model: model, page: page.part, all: Page.allCases.map(\.part)).padding(.leading, 14)
+                Chips(items: Page.allCases, chosen: $page) { (LocalizedStringKey($0.rawValue), nil) }
+            }
             ScrollView {
                 VStack(spacing: 2) {
                     switch page {

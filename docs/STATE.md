@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Mon, 28 Dec 2026 (iPhone app 0.2.0 in `ios/`, never built with Xcode yet)
+Last updated: Tue, 29 Dec 2026 (iPhone app 0.3.0 in `ios/`)
 
 ## Mandate
 
@@ -13,6 +13,12 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **iPhone app 0.3.0** (Tue 29 Dec), michael's first feedback: bars scroll sideways only, projects save themselves, a saved
+  mark and messages that leave by themselves, Reset in every tool with sliders, working buttons on the album screen and in
+  the viewer, a long press no longer crashes, and nothing closes the editor but its own button. **`.refreshable` goes on
+  the list itself, before `.fullScreenCover` or `.sheet`**: a screen opened from under it inherits it, so every bar in
+  the editor bounced, and a pull there reloaded the list, emptied it and closed viewer and editor. Menus and long-press
+  previews get the app's model handed over. Next: `image.edit` in Vision (Flux.2 Klein 4B) for AI > Describe.
 - **0.12.0** (Mon 28 Dec), phases 2 and 3 of `docs/PLAN-20261228-SELECTIONS.md`, which is now complete: Free Transform,
   Transform Selection, Select and Mask, Color Range, saved selections, object selection, pen tool and paths.
   `modes.js` holds the canvas modes (Enter applies, Esc cancels, any other action applies first), `tools/transform.js`

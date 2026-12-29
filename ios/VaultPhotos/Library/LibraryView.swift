@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var periodProblem: String?
     @State private var showFilter = false
     @State private var showSettings = false
+    @State private var choosing = false
 
     private struct Key: Hashable { var generation: Int; var source: PhotoRef.Source; var filter: LibraryFilter; var allowed: Bool }
     private var key: Key { Key(generation: app.generation, source: app.settings.source, filter: filter, allowed: app.phone.allowed) }
@@ -21,7 +22,7 @@ struct LibraryView: View {
             Group {
                 if app.settings.source == .phone && !app.phone.allowed { permission }
                 else if zoom == .years || zoom == .months { periodList }
-                else { PhotoGrid(feed: feed, byDay: zoom == .days) { chips } }
+                else { PhotoGrid(feed: feed, byDay: zoom == .days, onChoosing: { choosing = $0 }) { chips } }
             }
             .navigationTitle("Library")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -43,7 +44,8 @@ struct LibraryView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) { zoomPicker }
+            // While photos are being chosen, that bar has the bottom to itself
+            .safeAreaInset(edge: .bottom) { if !choosing { zoomPicker } }
         }
         .sheet(isPresented: $showFilter) { FilterSheet(filter: $filter) }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -52,22 +54,13 @@ struct LibraryView: View {
     }
 
     private var zoomPicker: some View {
-        GlassEffectContainer {
-            HStack(spacing: 0) {
-                ForEach(Zoom.allCases) { item in
-                    Button { withAnimation(.snappy) { zoom = item } } label: {
-                        Text(LocalizedStringKey(item.rawValue)).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 36)
-                            .foregroundStyle(zoom == item ? Color.white : Color.primary)
-                            .background { if zoom == item { Capsule().fill(Color("AccentColor")) } }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(zoom == item ? .isSelected : [])
-                }
-            }
+        // The system's own control: every part of it takes a tap, and any of the four can be reached from any other
+        Picker("View", selection: $zoom) { ForEach(Zoom.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) } }
+            .pickerStyle(.segmented)
+            .controlSize(.large)
             .padding(4)
-            .glassEffect(.regular.interactive(), in: .capsule)
-        }
-        .padding(.bottom, 6)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 24).padding(.bottom, 6)
     }
 
     @ViewBuilder private var chips: some View {
@@ -82,7 +75,7 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, 12)
             }
-            .scrollIndicators(.hidden)
+            .sidewaysOnly()
         }
     }
 
