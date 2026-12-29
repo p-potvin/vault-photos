@@ -6,7 +6,11 @@ import CoreImage
 /// Everything that needs a model. The PC does it when it answers; the few things an iPhone does acceptably itself are the
 /// fallback, and always say so.
 extension EditorModel {
-    private struct Upload { var data: Data; var width: Double; var height: Double; var scale: Double }
+    private struct Upload {
+        var data: Data, width: Double, height: Double, scale: Double
+        /// Where the picture is see-through. A JPEG can't say it, and the models work on solid pictures.
+        var opacity: Mask?
+    }
 
     /// The visible picture, at most `side` long.
     private func upload(side: Int = .max, _ document: EditorDocument? = nil) async throws -> Upload {
@@ -16,7 +20,7 @@ extension EditorModel {
             // sRGB, which the models expect; the numbers of a wide picture are converted on the way
             guard let cg = Pictures.cgImage(image.onWhite, wideGamut: doc.wideGamut) else { throw FileProblem(errorDescription: String(localized: "This picture can't be read")) }
             let plain = doc.wideGamut ? Pictures.cgImage(try Pictures.bitmap(cg, wideGamut: false), wideGamut: false) ?? cg : cg
-            return Upload(data: try Pictures.encode(plain, type: "public.jpeg", quality: 0.96), width: Double(image.width), height: Double(image.height), scale: Double(image.width) / Double(doc.width))
+            return Upload(data: try Pictures.encode(plain, type: "public.jpeg", quality: 0.96), width: Double(image.width), height: Double(image.height), scale: Double(image.width) / Double(doc.width), opacity: image.transparency)
         }.value
     }
 
@@ -54,10 +58,14 @@ extension EditorModel {
         }.value
     }
 
-    /// The PC's picture as a new layer: the one below stays as it was. Only what is selected shows.
-    private func addResult(_ data: Data, _ name: String, mask: Mask?) async throws {
+    /// The PC's picture as a new layer: the one below stays as it was. Only what is selected shows, and what was
+    /// see-through in the picture that was sent is again.
+    private func addResult(_ data: Data, of sent: Upload, _ name: String, mask: Mask?) async throws {
         let wide = document.wideGamut, w = document.width, h = document.height
-        let (image, _) = try await Task.detached(priority: .userInitiated) { try Pictures.bitmap(data, maxPixels: 120_000_000, wideGamut: wide) }.value
+        let image = try await Task.detached(priority: .userInitiated) { () -> Bitmap in
+            let solid = try Pictures.bitmap(data, maxPixels: 120_000_000, wideGamut: wide).0
+            return sent.opacity.map(solid.offWhite) ?? solid
+        }.value
         try Task.checkCancellation()
         var layer = Layer(name: name, content: .raster(image), transform: image.width == w && image.height == h ? .identity : .scale(Double(w) / Double(image.width), Double(h) / Double(image.height)))
         layer.mask = mask ?? document.selection
@@ -155,8 +163,10 @@ extension EditorModel {
     }
 
     func refineHair() {
-        guard let selection = document.selection else { return message = String(localized: "Select something first") }
+        guard document.selection != nil else { return message = String(localized: "Select something first") }
         run("Refining the edge") { [self] in
+            // Read here: a change of the selection may still have been on its way
+            guard let selection = document.selection else { return }
             let sent = try await upload(side: 3072), small = selection.resized(width: Int(sent.width), height: Int(sent.height))
             select(try await mask(try await app.vision().refineEdges(sent.data, mask: try await png(small), reach: 12)), .replace, name: String(localized: "Refine edge"))
         }
@@ -230,7 +240,7 @@ extension EditorModel {
         let result = try await app.vision().erase(sent.data, mask: png)
         let reach = 9 + 3
         let cover = await Task.detached { mask.grown(by: reach).feathered(2) }.value
-        try await addResult(result, name, mask: cover)
+        try await addResult(result, of: sent, name, mask: cover)
     }
 
     func removeWithStroke(_ stroke: Stroke) {
@@ -269,7 +279,10 @@ extension EditorModel {
 
     private func transform(_ title: LocalizedStringKey, _ name: String, _ ask: @escaping (VisionClient, Data) async throws -> Data, fallback: (@Sendable (CIImage, Double) -> CIImage)? = nil) {
         run(title) { [self] in
-            do { try await addResult(try await ask(try app.vision(), try await upload().data), name, mask: nil) }
+            do {
+                let sent = try await upload()
+                try await addResult(try await ask(try app.vision(), sent.data), of: sent, name, mask: nil)
+            }
             catch where fallback != nil && unreachable(error) {
                 let renderer = renderer, doc = document
                 let image = await Task.detached(priority: .userInitiated) {
@@ -321,9 +334,12 @@ extension EditorModel {
             var note: String?
             let image: Bitmap
             do {
-                let data = try await app.vision().upscale(try await upload().data, times: times, model: model)
+                let sent = try await upload(), data = try await app.vision().upscale(sent.data, times: times, model: model)
                 let limit = Self.largestPixels + 1_000_000
-                image = try await Task.detached(priority: .userInitiated) { try Pictures.bitmap(data, maxPixels: limit, wideGamut: wide).0 }.value
+                image = try await Task.detached(priority: .userInitiated) { () -> Bitmap in
+                    let solid = try Pictures.bitmap(data, maxPixels: limit, wideGamut: wide).0
+                    return sent.opacity.map(solid.offWhite) ?? solid
+                }.value
             } catch where unreachable(error) {
                 let renderer = renderer, doc = document
                 image = await Task.detached(priority: .userInitiated) {
@@ -335,6 +351,7 @@ extension EditorModel {
             try Task.checkCancellation()
             var out = EditorDocument(name: document.name, image: image, wideGamut: wide)
             out.layers[0].name = String(localized: "Enlarged")
+            out.origin = document.origin
             document = out
             commit(String(localized: "Enlarge"))
             fit()

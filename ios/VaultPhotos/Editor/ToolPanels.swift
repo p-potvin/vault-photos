@@ -124,7 +124,7 @@ private struct RefinePanel: View {
                 ValueSlider(title: "Move edge", value: $refine.shift, range: -1...1)
                 HStack {
                     Button("Border") { if let start { self.start = start.border(12); refine = Mask.Refine() } }
-                    Button("Hair and fur", systemImage: "sparkles") { kept = true; model.commit(String(localized: "Select and Mask")); dismiss(); model.refineHair() }
+                    Button("Hair and fur", systemImage: "sparkles") { keep(); model.refineHair() }
                 }
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote).padding(.top, 6)
             }
@@ -132,7 +132,7 @@ private struct RefinePanel: View {
             .navigationTitle("Select and Mask").toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { kept = true; model.commit(String(localized: "Select and Mask")); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { keep() } }
             }
         }
         .onAppear { start = model.document.selection; shown = model.showMask; model.showMask = true }
@@ -142,10 +142,25 @@ private struct RefinePanel: View {
             try? await Task.sleep(for: .milliseconds(60))
             guard !Task.isCancelled else { return }
             let refine = refine, out = await Task.detached(priority: .userInitiated) { start.refined(refine) }.value
-            if !Task.isCancelled { model.document.selection = out }
+            if !Task.isCancelled && !kept { model.document.selection = out }
         }
     }
     private struct Key: Equatable { var mask: Mask?; var refine: Mask.Refine }
+
+    /// Worked out from the sliders as they stand: the picture may still show the step before.
+    private func keep() {
+        kept = true
+        if let start {
+            let refine = refine
+            model.edit(String(localized: "Select and Mask")) { doc in
+                var out = doc
+                let mask = start.refined(refine)
+                out.selection = mask.isEmpty ? nil : mask
+                return out
+            }
+        }
+        dismiss()
+    }
 }
 
 private struct RangePanel: View {

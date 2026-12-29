@@ -295,6 +295,16 @@ struct AdjustParams: Codable, Hashable {
 
     static let neutral = AdjustParams()
 
+    /// Whether a desktop adjustment uses something that has no counterpart here.
+    static func hasUnknownEffect(_ json: [String: Any]) -> Bool {
+        func set(_ key: String) -> Bool { json[key].map { !($0 is NSNull) } ?? false }
+        func number(_ key: String) -> Double { (json[key] as? NSNumber)?.doubleValue ?? 0 }
+        return ["waveAmp", "oilPaint", "glitch"].contains { number($0) != 0 }
+            || ["perspectiveCorners", "bezierGrid", "liquifyMesh", "depthMap"].contains(where: set)
+            || (json["polarCoords"] as? String ?? "none") != "none"
+            || !((json["frame"] as? [String: Any])?["watermark"] as? String ?? "").isEmpty
+    }
+
     /// A desktop layer's parameters. A field this app doesn't know is left out; one it can't read keeps its neutral value.
     init(json: [String: Any]) {
         self.init()
@@ -340,6 +350,17 @@ struct AdjustParams: Codable, Hashable {
     }
 
     var hasColorWork: Bool { colorOnly != .neutral }
+
+    /// Whether it changes the picture. What only tunes an effect that is off doesn't count.
+    var isVisible: Bool {
+        var p = self, n = AdjustParams.neutral
+        n.preset = p.preset; n.presetIntensity = p.presetIntensity
+        if p.blur == 0 { p.blurMode = n.blurMode; p.blurAngle = n.blurAngle; p.blurFocus = n.blurFocus }
+        if p.lut == nil { p.lutIntensity = n.lutIntensity }
+        if p.bwMixer?.enabled == false { p.bwMixer = nil }
+        if p.frame?.width == 0 { p.frame = nil }
+        return p != n
+    }
 }
 
 // MARK: - The colour function
@@ -581,28 +602,41 @@ struct Look: Identifiable {
     ]
 
     /// A look at part strength, 0...1.
-    func params(intensity: Double) -> AdjustParams {
-        let t = clamp01(intensity)
-        var full = AdjustParams()
+    func params(intensity: Double) -> AdjustParams { applied(to: AdjustParams(), intensity: intensity) }
+
+    /// `settings` with this look over them. As on the desktop, the look's own values replace the person's, and
+    /// everything the look doesn't speak of stays.
+    func applied(to settings: AdjustParams, intensity: Double) -> AdjustParams {
+        let t = clamp01(intensity), neutral = AdjustParams.neutral
+        var full = AdjustParams(), out = settings
         build(&full)
-        var out = AdjustParams()
-        for key in Self.blended { out[keyPath: key] = mix(out[keyPath: key], full[keyPath: key], t) }
-        if t > 0 {
-            out.curves = full.curves.map { curves in
-                Curves(rgb: curves.rgb?.map { CurvePoint(x: $0.x, y: mix($0.x, $0.y, t)) })
-            }
-            if var split = full.splitToning {
-                split.shadowSat *= t; split.midSat *= t; split.highlightSat *= t
-                out.splitToning = split
-            }
-        }
         out.preset = id
         out.presetIntensity = t
+        guard t > 0 else { return out }
+        for key in Self.blended where full[keyPath: key] != neutral[keyPath: key] { out[keyPath: key] = mix(neutral[keyPath: key], full[keyPath: key], t) }
+        if let curves = full.curves { out.curves = Curves(rgb: curves.rgb?.map { CurvePoint(x: $0.x, y: mix($0.x, $0.y, t)) }) }
+        if var split = full.splitToning {
+            split.shadowSat *= t; split.midSat *= t; split.highlightSat *= t
+            out.splitToning = split
+        }
         return out
     }
 }
 
 extension AdjustParams {
+    /// What is really drawn: the settings with the chosen look over them.
+    var resolved: AdjustParams {
+        guard preset != "none", let look = Look.all.first(where: { $0.id == preset }) else { return self }
+        return look.applied(to: self, intensity: presetIntensity)
+    }
+
+    /// Auto enhance sets only what it measured; curves, a look, a blur and the rest stay as they are.
+    func enhanced(by auto: AdjustParams) -> AdjustParams {
+        var out = self
+        for key in [\.exposure, \.contrast, \.shadows, \.highlights, \.whites, \.blacks, \.vibrance, \.warmth, \.clarity] as [WritableKeyPath<AdjustParams, Double>] { out[keyPath: key] = auto[keyPath: key] }
+        return out
+    }
+
     /// Balanced settings for this picture, from its own brightness and colour.
     static func autoEnhance(_ image: Bitmap) -> AdjustParams {
         var bins = [Int](repeating: 0, count: 256), sum = RGB(), saturation = 0.0, light = 0.0, count = 0

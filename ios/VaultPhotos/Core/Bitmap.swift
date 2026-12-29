@@ -57,6 +57,25 @@ final class Bitmap: @unchecked Sendable {
         return Bitmap(width: width, height: height, data: copy)
     }
 
+    /// The opacity this picture has somewhere below full, or nil when it is solid everywhere.
+    var transparency: Mask? {
+        let see = data.withUnsafeBytes { (px: UnsafeRawBufferPointer) in stride(from: 3, to: px.count, by: 4).contains { px[$0] < 255 } }
+        return see ? Mask.opacity(self) : nil
+    }
+
+    /// Undoes `onWhite` on a picture that a model gave back solid: the white that was put behind it is taken out again.
+    func offWhite(_ opacity: Mask) -> Bitmap {
+        let alpha = opacity.resized(width: width, height: height)
+        return editing { px in
+            for i in 0..<width * height {
+                let own = Int(px[i * 4 + 3]), left = (Int(alpha.values[i]) * own + 127) / 255
+                guard left < 255 else { continue }
+                for c in 0..<3 { px[i * 4 + c] = UInt8(clamp(Int(px[i * 4 + c]) + left - own, 0, left)) }
+                px[i * 4 + 3] = UInt8(left)
+            }
+        }
+    }
+
     /// Red, green, blue and brightness counts, for the histogram.
     func histogram() -> [[Int]] {
         var out = Array(repeating: [Int](repeating: 0, count: 256), count: 4)
@@ -141,6 +160,21 @@ struct Mask: Hashable, @unchecked Sendable {
 
     mutating func write(_ body: (UnsafeMutablePointer<UInt8>) -> Void) {
         values.withUnsafeMutableBufferPointer { body($0.baseAddress!) }
+    }
+
+    /// Where the values sit in memory: copies that were never changed share it.
+    var address: UInt { values.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) } }
+
+    /// Both at once: half of a half is a quarter.
+    func times(_ other: Mask) -> Mask {
+        guard other.width == width, other.height == height else { return self }
+        return Mask(width: width, height: height, values: zip(values, other.values).map { UInt8((Int($0) * Int($1) + 127) / 255) })
+    }
+
+    /// Strokes thinner than about twice `radius`, without the solid shape they stick out of.
+    func thinParts(_ radius: Int) -> Mask {
+        let solid = grown(by: -radius).grown(by: radius)
+        return Mask(width: width, height: height, values: zip(values, solid.values).map { $0 > $1 ? $0 - $1 : 0 })
     }
 
     func inverted() -> Mask { Mask(width: width, height: height, values: values.map { 255 - $0 }) }

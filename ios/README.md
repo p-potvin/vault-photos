@@ -7,9 +7,10 @@ with layers. Models too heavy for a phone run in the Vision service on the PC.
 
 1. **Gateway**: `http://100.71.101.21:8750` (vault-raggae), reached over Tailscale. It is the default in Settings.
 2. **Vision**: it listens on the PC itself only. To let the phone reach it, run this once on the PC, with Vision running:
-   `tailscale serve --tcp=7717 tcp://localhost:7717`
-   Every device your tailnet's access rules let through can then call it, and Vision also accepts paths of files on the PC,
-   so share the tailnet with that in mind. `tailscale serve status` shows what is shared.
+   `tailscale serve --tcp=7717 tcp://localhost:7718`
+   Mind the two numbers: 7718 is Vision's door for other devices (Vision 0.2.0 or later). It takes pictures only, and
+   refuses paths of files on the PC. Vision has no login, so every device your tailnet's access rules let through can
+   use it. If you shared `localhost:7717` before, the command above replaces it. `tailscale serve status` shows what is shared.
 3. **Settings > Save and check** tries both. Another address needs its own exception in `VaultPhotos/Info.plist`
    (`NSAppTransportSecurity`) unless it answers over https.
 
@@ -20,7 +21,9 @@ Favourites, hidden photos and albums live on the phone. Settings can import the 
 Run **Build Unsigned iOS App** by hand from the Actions tab; nothing else starts it. The IPA is unsigned: install it with
 Sideloadly. On a Mac: `brew install xcodegen && cd ios && xcodegen generate`.
 
-`VaultPhotos/Core` has no Apple interface in it, so it also builds and tests with plain Swift on Linux. The words are English
+`VaultPhotos/Core` has no Apple interface in it, so it also builds and tests with plain Swift on Linux: `cd ios && cp
+../renderer/world-110m.js Tests/ && swift test`. GitHub does that on every pull request that touches `ios`, and checks the
+syntax of the rest. The words are English
 in the code and French in `fr.lproj`; `npm test` checks that none is missing.
 
 ## What runs where

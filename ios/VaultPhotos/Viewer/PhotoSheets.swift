@@ -138,6 +138,6 @@ struct SimilarSheet: View {
                 .navigationTitle("More like this").toolbarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
-        .task { await feed.restart(app.similarFeed(photo)) }
+        .task { await feed.open(photo, app.similarFeed(photo)) }
     }
 }

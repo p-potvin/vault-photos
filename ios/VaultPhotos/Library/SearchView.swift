@@ -6,6 +6,8 @@ struct SearchView: View {
     @State private var asked = ""
     @State private var feed = PhotoFeed { _ in PhotoFeed.Page(photos: []) }
     @State private var people: [Person] = []
+    /// The search `people` was found for.
+    @State private var named = ""
 
     var body: some View {
         NavigationStack {
@@ -23,11 +25,12 @@ struct SearchView: View {
         .onSubmit(of: .search) { asked = text.trimmingCharacters(in: .whitespacesAndNewlines) }
         .onChange(of: text) { if text.isEmpty { asked = "" } }
         .task(id: "\(asked) \(app.generation)") {
-            people = []
             guard !asked.isEmpty else { return }
-            async let names = try? app.gateway().people(.celebrities, search: asked, limit: 12)
-            await feed.restart(app.searchFeed(asked))
-            people = await names ?? []
+            let asked = asked, key = "\(asked) \(app.generation)", known = named == key
+            if !known { people = []; named = "" }
+            let names = known ? nil : Task { try? await app.gateway().people(.celebrities, search: asked, limit: 12) }
+            await feed.open(key, app.searchFeed(asked))
+            if let found = await names?.value, !Task.isCancelled { people = found; named = key }
         }
     }
 

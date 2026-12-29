@@ -63,7 +63,13 @@ enum Psd {
         guard doc.width <= 30_000, doc.height <= 30_000 else { throw FileProblem(errorDescription: "Too big for a PSD") }
         var out = Writer()
         out.text("8BPS"); out.big(1, 2); out.data += Data(count: 6); out.big(3, 2); out.big(doc.height, 4); out.big(doc.width, 4); out.big(8, 2); out.big(3, 2)
-        out.big(0, 4); out.big(0, 4)
+        out.big(0, 4)
+        var resources = Writer()
+        if let profile = codec.profile(doc.wideGamut) {
+            resources.text("8BIM"); resources.big(profileID, 2); resources.big(0, 2); resources.big(profile.count, 4)
+            resources.data += profile + Data(count: profile.count % 2)
+        }
+        out.block(resources.data)
 
         var records = Writer(), pixels = Data()
         let layers = doc.layers.filter { !$0.isAdjustment }
@@ -115,14 +121,32 @@ enum Psd {
         return out.data
     }
 
-    static func read(_ data: Data, maxPixels: Int = 60_000_000) throws -> (EditorDocument, warnings: [String]) {
-        var r = ByteReader(data), warnings: [String] = []
+    private static let profileID = 1039
+
+    /// The ICC profile among a file's image resources.
+    private static func iccProfile(_ resources: Data) throws -> Data? {
+        var r = ByteReader(resources)
+        while r.at + 12 <= r.bytes.count {
+            guard String(decoding: try r.take(4), as: UTF8.self) == "8BIM" else { return nil }
+            let id = try r.big(2), name = try r.u8()
+            _ = try r.take(name + (name + 1) % 2)
+            let size = try r.big(4), body = try r.take(size)
+            if id == profileID { return Data(body) }
+            if size % 2 == 1 && r.at < r.bytes.count { _ = try r.u8() }
+        }
+        return nil
+    }
+
+    /// `profile` makes sense of the file's own colour profile; without it the numbers are taken as sRGB.
+    static func read(_ data: Data, maxPixels: Int = 60_000_000, profile: (Data) -> ColorProfile? = { _ in nil }) throws -> (EditorDocument, warnings: [FileNote]) {
+        var r = ByteReader(data), warnings: [FileNote] = []
         guard String(decoding: try r.take(4), as: UTF8.self) == "8BPS", try r.big(2) == 1 else { throw FileProblem(errorDescription: "This isn't a PSD this app can read") }
         _ = try r.take(6)
         let channelCount = try r.big(2), height = try r.big(4), width = try r.big(4), depth = try r.big(2), mode = try r.big(2)
         guard depth == 8, mode == 3 || mode == 1 else { throw FileProblem(errorDescription: "Only 8-bit RGB Photoshop files can be opened here") }
         guard width > 0, height > 0, width <= 30_000, height <= 30_000, width * height <= maxPixels else { throw FileProblem(errorDescription: "The picture is too big for this phone") }
-        _ = try r.take(try r.big(4)); _ = try r.take(try r.big(4))
+        _ = try r.take(try r.big(4))
+        let resources = Data(try r.take(try r.big(4))), colors = (try? iccProfile(resources)).flatMap(profile)
 
         func plane(_ w: Int, _ h: Int, _ length: Int) throws -> [UInt8] {
             let end = r.at + length, kind = try r.big(2)
@@ -180,12 +204,12 @@ enum Psd {
                     if id >= -2 { planes[id] = try plane(box.width, box.height, length) }
                     try r.seek(start + length)
                 }
-                if item.divider > 0 { if !warnings.contains("Groups were opened up") { warnings.append("Groups were opened up") }; continue }
-                guard !item.box.isEmpty, let red = planes[0] else { warnings.append("\(item.name) was left out"); continue }
+                if item.divider > 0 { if !warnings.contains(.groups) { warnings.append(.groups) }; continue }
+                guard !item.box.isEmpty, let red = planes[0] else { warnings.append(FileNote(text: "%@ was left out", name: item.name)); continue }
                 let image = joined(red, planes[1] ?? red, planes[2] ?? red, planes[-1], item.box.width, item.box.height)
                 var layer = Layer(name: item.name, content: .raster(image), transform: .translation(Double(item.box.x), Double(item.box.y)))
                 layer.opacity = Double(item.opacity) / 255; layer.clipped = item.clipped; layer.visible = item.visible
-                if let blend = modes.first(where: { $0.1 == item.mode })?.0 { layer.blend = blend } else { warnings.append("\(item.name): blend mode became normal") }
+                if let blend = modes.first(where: { $0.1 == item.mode })?.0 { layer.blend = blend } else { warnings.append(FileNote(text: "%@: blend mode became normal", name: item.name)) }
                 if let box = item.maskBox, let values = planes[-2], values.count == box.width * box.height {
                     layer.mask = Mask(width: box.width, height: box.height, values: values)
                         .cropped(to: IntRect(x: -box.x, y: -box.y, width: width, height: height), fill: UInt8(clamp(item.maskOutside, 0, 255)))
@@ -205,6 +229,10 @@ enum Psd {
             } else { throw FileProblem(errorDescription: "This Photoshop file is packed in a way this app can't read") }
             let rgb = used >= 3
             doc.layers = [Layer(name: "Background", content: .raster(joined(all[0], rgb ? all[1] : all[0], rgb ? all[2] : all[0], used == 4 ? all[3] : nil, width, height)))]
+        }
+        if let colors {
+            doc.wideGamut = colors.wideGamut
+            for i in doc.layers.indices { if let image = doc.layers[i].bitmap { doc.layers[i].content = .raster(try colors.convert(image)) } }
         }
         doc.activeID = doc.layers.last?.id
         return (doc, warnings)

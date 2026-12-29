@@ -116,4 +116,60 @@ final class DocumentTests: XCTestCase {
         history.push("More", doc); history.push("Most", doc)
         XCTAssertEqual(history.steps.count, 2, "one step back always stays")
     }
+
+    func testUndoCountsMasks() {
+        let size = 300
+        var doc = EditorDocument(name: "Masks", image: Bitmap(width: size, height: size)), history = History(doc)
+        history.byteLimit = size * size * 4 + size * size * 5
+        for i in 1...12 {
+            doc.selection = Mask.rectangle(width: size, height: size, from: Point(0, 0), to: Point(Double(i * 10), 50))
+            history.push("Select", doc)
+        }
+        XCTAssertLessThan(history.steps.count, 8, "each selection takes room")
+        XCTAssertGreaterThan(history.steps.count, 3)
+        // The same mask in many steps is there once
+        history = History(doc)
+        history.byteLimit = size * size * 4 + size * size * 5
+        for i in 1...12 { doc.layers[0].opacity = Double(i) / 20; history.push("Opacity", doc) }
+        XCTAssertEqual(history.steps.count, 13)
+    }
+
+    func testDesktopSlidersComeAlong() throws {
+        func project(_ live: [String: Any]) throws -> (EditorDocument, warnings: [FileNote]) {
+            var files = try Zip.read(try Vpdoc.write(EditorDocument(name: "Desk", image: Bitmap(width: 6, height: 4)), codec: TinyPNG.codec))
+            var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(files["manifest.json"])) as? [String: Any])
+            manifest["liveAdjustments"] = live
+            files["manifest.json"] = try JSONSerialization.data(withJSONObject: manifest)
+            return try Vpdoc.read(Zip.write(files.map { (name: $0.key, data: $0.value) }), codec: TinyPNG.codec)
+        }
+        let (doc, notes) = try project(["exposure": 0.5, "contrast": 1, "saturate": 1, "brightness": 1])
+        guard doc.layers.count == 2, case .adjustment(let p) = doc.layers[1].content else { return XCTFail("no adjustment on top") }
+        XCTAssertEqual(p.exposure, 0.5)
+        XCTAssertEqual(notes, [])
+        XCTAssertEqual(try project(["exposure": 0, "contrast": 1, "blurFocus": 0.5, "polarCoords": "none", "depthMap": NSNull()]).0.layers.count, 1, "sliders at rest add nothing")
+        XCTAssertEqual(try project(["waveAmp": 12]).warnings.count, 1)
+    }
+
+    func testOriginSurvivesTheProject() throws {
+        var doc = Self.sample
+        doc.origin = Data([1, 2, 3])
+        XCTAssertEqual(try Vpdoc.read(try Vpdoc.write(doc, codec: TinyPNG.codec), codec: TinyPNG.codec).0.origin, doc.origin)
+        XCTAssertNil(try Vpdoc.read(try Vpdoc.write(Self.sample, codec: TinyPNG.codec), codec: TinyPNG.codec).0.origin)
+    }
+
+    func testPhotoshopKeepsItsColourProfile() throws {
+        var codec = TinyPNG.codec, doc = Self.sample, asked: [Data] = []
+        codec.profile = { Data($0 ? [9, 8, 7] : [1, 2]) }
+        doc.wideGamut = true
+        let file = try Psd.write(doc, codec: codec)
+        let (back, _) = try Psd.read(file) { icc in
+            asked.append(icc)
+            return ColorProfile(wideGamut: true) { image in Bitmap(width: image.width, height: image.height, color: RGB(0, 1, 0), alpha: 1) }
+        }
+        XCTAssertEqual(asked, [Data([9, 8, 7])])
+        XCTAssertTrue(back.wideGamut)
+        XCTAssertEqual(back.layers[0].bitmap?.color(x: 3, y: 3).color, RGB(0, 1, 0))
+        XCTAssertFalse(try Psd.read(file).0.wideGamut)
+        XCTAssertEqual(try Psd.read(try Psd.write(doc, codec: TinyPNG.codec)) { _ in XCTFail("no profile in it"); return nil }.0.layers.count, 3)
+    }
 }

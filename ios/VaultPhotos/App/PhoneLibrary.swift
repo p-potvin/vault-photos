@@ -16,10 +16,10 @@ final class PhoneLibrary {
         let found = PHAsset.fetchAssets(with: .image, options: options)
         var out: [PhotoRef] = []
         out.reserveCapacity(found.count)
-        // Shown like the PC's dates: the wall clock, without a zone
-        let shift = TimeInterval(TimeZone.current.secondsFromGMT())
+        // Shown like the PC's dates: the wall clock of that day, summer time or not, without a zone
+        let zone = TimeZone.current
         found.enumerateObjects { asset, _, _ in
-            let taken = asset.creationDate?.addingTimeInterval(shift)
+            let taken = asset.creationDate.map { $0.addingTimeInterval(TimeInterval(zone.secondsFromGMT(for: $0))) }
             if from != nil || to != nil {
                 guard let day = taken.map(PhotoDate.day), day >= from ?? "", day <= to ?? "9999" else { return }
             }
@@ -27,6 +27,15 @@ final class PhoneLibrary {
                                 isLive: asset.mediaSubtypes.contains(.photoLive)))
         }
         return out
+    }
+
+    /// Changes when a photo is taken, added or deleted.
+    var stamp: String {
+        guard allowed else { return "" }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        let found = PHAsset.fetchAssets(with: .image, options: options)
+        return "\(found.count) \(found.firstObject?.localIdentifier ?? "")"
     }
 
     nonisolated static func asset(_ id: String) -> PHAsset? { PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject }
@@ -61,9 +70,16 @@ final class PhoneLibrary {
         try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(assets) }
     }
 
-    nonisolated static func add(_ data: Data) async throws {
+    /// `origin` is what the picture was made from: the Photos app then files it under the same day and place.
+    nonisolated static func add(_ data: Data, origin: PhotoOrigin? = nil) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw FileProblem(errorDescription: String(localized: "Allow this app to add photos in Settings")) }
-        try await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
+        let date = origin?.date, place = origin?.place
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            request.addResource(with: .photo, data: data, options: nil)
+            if let date { request.creationDate = date }
+            if let place { request.location = place }
+        }
     }
 }

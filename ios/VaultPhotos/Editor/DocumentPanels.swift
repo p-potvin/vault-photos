@@ -72,7 +72,7 @@ struct LayersPanel: View {
             Button("Delete mask", systemImage: "theatermasks.circle") { model.change(String(localized: "Delete mask")) { $0.update(layer.id) { $0.mask = nil } } }
         }
         if !layer.isAdjustment {
-            Button("Select its pixels", systemImage: "circle.dashed") { let renderer = model.renderer; model.edit(String(localized: "Select")) { doc in var out = doc; let mask = Mask.opacity(renderer.baked(layer, doc)); out.selection = mask.isEmpty ? nil : mask; return out } }
+            Button("Select its pixels", systemImage: "circle.dashed") { let renderer = model.renderer; model.edit(String(localized: "Select")) { doc in var out = doc; let pixels = Mask.opacity(renderer.baked(layer, doc)), mask = layer.maskEnabled ? layer.mask.map(pixels.times) ?? pixels : pixels; out.selection = mask.isEmpty ? nil : mask; return out } }
             if layer.bitmap == nil { Button("Turn into pixels", systemImage: "square.grid.3x3") { model.rasterize(layer.id) } }
         }
         Button("Merge down", systemImage: "square.and.arrow.down.on.square") { model.mergeDown(layer.id) }.disabled(layer.id == model.document.layers.first?.id)
@@ -169,7 +169,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     /// Only what this iPhone can really write.
     static var available: [ExportFormat] { allCases.filter { $0.type.map(Pictures.writable.contains) ?? true } }
 
-    func data(_ doc: EditorDocument, _ renderer: Renderer, quality: Double) throws -> Data {
+    func data(_ doc: EditorDocument, _ renderer: Renderer, quality: Double, origin: PhotoOrigin? = nil) throws -> Data {
         switch self {
         case .vpdoc: return try Vpdoc.write(doc, codec: renderer.codec)
         case .psd: return try Psd.write(doc, codec: renderer.codec)
@@ -182,7 +182,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
         default:
             let image = renderer.merged(doc)
             guard let type, let cg = Pictures.cgImage(hasOpacity ? image : image.onWhite, wideGamut: doc.wideGamut) else { throw FileProblem(errorDescription: String(localized: "The picture could not be written")) }
-            return try Pictures.encode(cg, type: type, quality: quality)
+            return try Pictures.encode(cg, type: type, quality: quality, origin: origin)
         }
     }
 }
@@ -205,9 +205,9 @@ struct ExportPanel: View {
                 Picker("Format", selection: $format) { ForEach(ExportFormat.available) { Text(verbatim: $0.title).tag($0) } }
                 if format.hasQuality { ValueSlider(title: "Quality", value: $quality, range: 0.3...1, neutral: 0.92) }
                 Section {
-                    Button("Save to Photos", systemImage: "photo.badge.arrow.down") { make { data in try await PhoneLibrary.add(data); saved = true } }.disabled(!format.fitsPhotos)
+                    Button("Save to Photos", systemImage: "photo.badge.arrow.down") { make { data, origin in try await PhoneLibrary.add(data, origin: origin); saved = true } }.disabled(!format.fitsPhotos)
                     Button("Share or save to Files", systemImage: "square.and.arrow.up") {
-                        make { data in
+                        make { data, _ in
                             let clean = name.replacingOccurrences(of: "/", with: "-"), url = try SharedFiles.folder().appending(path: "\(clean.isEmpty ? "Photo" : clean).\(format.ending)")
                             try data.write(to: url)
                             sharing = SharedFiles(urls: [url])
@@ -230,14 +230,17 @@ struct ExportPanel: View {
         .sheet(item: $sharing) { ShareSheet(files: $0) }
     }
 
-    private func make(_ then: @escaping (Data) async throws -> Void) {
+    private func make(_ then: @escaping (Data, PhotoOrigin?) async throws -> Void) {
         busy = true; saved = false; problem = nil
-        let doc = model.document, renderer = model.renderer, format = format, quality = quality
+        let renderer = model.renderer, format = format, quality = quality
         Task {
             defer { busy = false }
+            // A brush stroke may still be on its way
+            await model.settled()
+            let doc = model.document, origin = PhotoOrigin(packed: doc.origin)
             do {
-                let data = try await Task.detached(priority: .userInitiated) { try format.data(doc, renderer, quality: quality) }.value
-                try await then(data)
+                let data = try await Task.detached(priority: .userInitiated) { try format.data(doc, renderer, quality: quality, origin: origin) }.value
+                try await then(data, origin)
             } catch { problem = words(for: error) }
         }
     }

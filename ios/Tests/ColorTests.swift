@@ -69,4 +69,30 @@ final class ColorTests: XCTestCase {
         XCTAssertEqual(AdjustParams(json: p.json), p)
         XCTAssertEqual(AdjustParams(json: ["contrast": "not a number", "unknown": 3, "saturate": 1.5]).saturate, 1.5)
     }
+
+    func testALookChangesThePictureAndKeepsTheRest() throws {
+        let look = try XCTUnwrap(Look.all.first { $0.id != "none" && $0.params(intensity: 1).contrast != 1 })
+        var p = AdjustParams()
+        p.blur = 7; p.contrast = 0.6; p.preset = look.id
+        XCTAssertEqual(p.resolved.contrast, look.params(intensity: 1).contrast, accuracy: 1e-9, "the look's own values win")
+        XCTAssertEqual(p.resolved.blur, 7, "what it doesn't speak of stays")
+        XCTAssertEqual(p.resolved.resolved, p.resolved)
+        p.presetIntensity = 0
+        XCTAssertEqual(p.resolved, p)
+        for look in Look.all where look.id != "none" {
+            var plain = AdjustParams()
+            plain.preset = look.id
+            XCTAssertNotEqual(ColorTransform(plain.resolved.colorOnly).apply(RGB(0.6, 0.35, 0.2)), RGB(0.6, 0.35, 0.2), look.id)
+        }
+    }
+
+    func testAutoKeepsWhatItDoesNotMeasure() {
+        var mine = AdjustParams(), auto = AdjustParams()
+        mine.preset = "vivid"; mine.blur = 3; mine.exposure = 1; mine.curves = Curves(rgb: [CurvePoint(x: 0, y: 0.1), CurvePoint(x: 1, y: 1)])
+        auto.exposure = 0.3; auto.clarity = 0.2
+        let both = mine.enhanced(by: auto)
+        XCTAssertEqual([both.exposure, both.clarity, both.blur], [0.3, 0.2, 3])
+        XCTAssertEqual(both.preset, "vivid")
+        XCTAssertEqual(both.curves, mine.curves)
+    }
 }

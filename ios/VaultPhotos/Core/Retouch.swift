@@ -211,35 +211,62 @@ enum Retouch {
                 }
             }
             let (dx, dy) = best ?? (0, 0)
-            // Difference at the rim, carried inside by solving for the smoothest surface through it (in place, over-relaxed)
-            var diff = [SIMD4<Double>](repeating: SIMD4(), count: box.width * box.height), hole = [Int]()
-            var mean = SIMD4<Double>()
-            for (x, y) in rim { let d = at(x, y) - (best == nil ? SIMD4() : at(x + dx, y + dy)); mean += d; diff[(y - box.y) * box.width + x - box.x] = d }
-            mean /= Double(rim.count)
-            var fixed = [Bool](repeating: false, count: diff.count)
-            for (x, y) in rim { fixed[(y - box.y) * box.width + x - box.x] = true }
+            // Difference at the rim, carried inside by the smoothest surface through it
+            var diff = [SIMD4<Float>](repeating: SIMD4(), count: box.width * box.height), kind = [Cell](repeating: .outside, count: diff.count), hole = [Int]()
+            for (x, y) in rim {
+                let i = (y - box.y) * box.width + x - box.x
+                diff[i] = SIMD4<Float>(at(x, y) - (best == nil ? SIMD4() : at(x + dx, y + dy))); kind[i] = .fixed
+            }
             for y in box.y..<box.maxY { for x in box.x..<box.maxX where covered(x, y) >= 0.02 {
                 let i = (y - box.y) * box.width + x - box.x
-                diff[i] = mean; hole.append(i)
+                kind[i] = .open; hole.append(i)
             } }
-            let rounds = clamp(max(box.width, box.height), 30, 240)
-            for _ in 0..<rounds {
-                for i in hole {
-                    let x = i % box.width, y = i / box.width
-                    var sum = SIMD4<Double>(), n = 0.0
-                    for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && ny >= 0 && nx < box.width && ny < box.height {
-                        let j = ny * box.width + nx
-                        if fixed[j] || covered(nx + box.x, ny + box.y) >= 0.02 { sum += diff[j]; n += 1 }
-                    }
-                    if n > 0 { diff[i] += (sum / n - diff[i]) * 1.7 }
-                }
-            }
+            fillSmoothly(&diff, kind, box.width, box.height)
             return image.editing { out in
                 for i in hole {
                     let x = i % box.width + box.x, y = i / box.width + box.y, p = out + (y * w + x) * 4
-                    let value = (best == nil ? SIMD4() : at(x + dx, y + dy)) + diff[i], alpha = clamp(value.w, 0, 255)
+                    let value = (best == nil ? SIMD4() : at(x + dx, y + dy)) + SIMD4<Double>(diff[i]), alpha = clamp(value.w, 0, 255)
                     let t = min(1, covered(x, y) * 1.6)
                     for c in 0..<4 { p[c] = UInt8(clamp(mix(Double(p[c]), c == 3 ? alpha : clamp(value[c], 0, alpha), t), 0, 255).rounded()) }
+                }
+            }
+        }
+    }
+
+    private enum Cell: UInt8 { case outside, fixed, open }
+
+    /// Gives the open cells the smoothest surface through the fixed ones. A quarter of the cells is solved first and
+    /// enlarged, so that even a large hole takes only a few rounds at full size.
+    private static func fillSmoothly(_ values: inout [SIMD4<Float>], _ kind: [Cell], _ w: Int, _ h: Int) {
+        let small = max(w, h) <= 12
+        if small {
+            var sum = SIMD4<Float>(), n: Float = 0
+            for i in values.indices where kind[i] == .fixed { sum += values[i]; n += 1 }
+            if n > 0 { for i in values.indices where kind[i] == .open { values[i] = sum / n } }
+        } else {
+            let cw = (w + 1) / 2, ch = (h + 1) / 2
+            var coarse = [SIMD4<Float>](repeating: SIMD4(), count: cw * ch), counts = [Float](repeating: 0, count: cw * ch), kinds = [Cell](repeating: .outside, count: cw * ch)
+            for y in 0..<h { for x in 0..<w {
+                let i = y * w + x, c = (y / 2) * cw + x / 2
+                if kind[i] == .fixed { coarse[c] += values[i]; counts[c] += 1; kinds[c] = .fixed } else if kind[i] == .open && kinds[c] == .outside { kinds[c] = .open }
+            } }
+            for c in coarse.indices where counts[c] > 0 { coarse[c] /= counts[c] }
+            fillSmoothly(&coarse, kinds, cw, ch)
+            for y in 0..<h { for x in 0..<w where kind[y * w + x] == .open { values[y * w + x] = coarse[(y / 2) * cw + x / 2] } }
+        }
+        values.withUnsafeMutableBufferPointer { v in
+            kind.withUnsafeBufferPointer { k in
+                for _ in 0..<(small ? 60 : 14) {
+                    for y in 0..<h { for x in 0..<w {
+                        let i = y * w + x
+                        guard k[i] == .open else { continue }
+                        var sum = SIMD4<Float>(), n: Float = 0
+                        if x > 0, k[i - 1] != .outside { sum += v[i - 1]; n += 1 }
+                        if x + 1 < w, k[i + 1] != .outside { sum += v[i + 1]; n += 1 }
+                        if y > 0, k[i - w] != .outside { sum += v[i - w]; n += 1 }
+                        if y + 1 < h, k[i + w] != .outside { sum += v[i + w]; n += 1 }
+                        if n > 0 { v[i] += (sum / n - v[i]) * 1.4 }
+                    } }
                 }
             }
         }

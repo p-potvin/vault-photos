@@ -77,11 +77,11 @@ struct EditorView: View {
             }
         }
         .confirmationDialog("Keep your changes?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Save project") { save { dismiss() } }
-            Button("Discard changes", role: .destructive) { model.stop(); dismiss() }
+            Button("Save project") { save { close() } }
+            Button("Discard changes", role: .destructive) { close() }
             Button("Keep editing", role: .cancel) {}
         }
-        // The system may end the app in the background: unsaved work is saved as a project first
+        // The system may end the app in the background: a copy of unsaved work is kept first, apart from the project
         .onChange(of: scene) { if scene == .background && model.dirty && !saving { saveInBackground() } }
         .interactiveDismissDisabled()
     }
@@ -91,10 +91,10 @@ struct EditorView: View {
     private var topBar: some View {
         GlassEffectContainer {
             HStack(spacing: 10) {
-                Button("Close", systemImage: "xmark") { if model.dirty { leaving = true } else { dismiss() } }
+                Button("Close", systemImage: "xmark") { if model.dirty { leaving = true } else { close() } }
                 Spacer()
-                Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }.disabled(!model.history.canUndo || model.work != nil)
-                Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }.disabled(!model.history.canRedo || model.work != nil)
+                Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+                Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
                 Button("Layers", systemImage: "square.3.layers.3d") { panel = .layers }
                 Menu("More", systemImage: "ellipsis") {
                     Button("Save project", systemImage: "tray.and.arrow.down") { save {} }.disabled(saving)
@@ -160,6 +160,8 @@ struct EditorView: View {
         .disabled(model.work != nil)
     }
 
+    private func close() { model.close(); dismiss() }
+
     private func save(_ then: @escaping () -> Void) {
         saving = true
         Task {
@@ -169,11 +171,9 @@ struct EditorView: View {
     }
 
     private func saveInBackground() {
-        saving = true
         backgroundTask = UIApplication.shared.beginBackgroundTask { endBackgroundTask() }
         Task {
-            do { try await model.saveProject() } catch { model.message = words(for: error) }
-            saving = false
+            do { try await model.saveRecovery() } catch { model.message = words(for: error) }
             endBackgroundTask()
         }
     }

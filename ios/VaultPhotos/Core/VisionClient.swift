@@ -121,14 +121,20 @@ struct VisionClient: Sendable {
 
 /// One-click hair fix: which pixels are flyaways. `hair` is the soft hair outline, `person` the whole subject's.
 enum HairFix {
-    /// Wisps lie just outside the hair's solid shape. The solid shape itself, and the rest of the person, are never touched.
+    /// Wisps are the thin strands the outlines mark just outside the hair's solid shape. The solid shape, the rest of the
+    /// person and the plain background between the strands are never touched.
     static func flyaways(hair: Mask, person: Mask, strength: Double) -> Mask {
-        let side = Double(max(hair.width, hair.height)), reach = max(3, Int(side * (0.012 + 0.028 * clamp01(strength))))
-        // Opening drops anything thinner than the brush: strands go, the mass of hair stays
-        let thin = max(1, reach / 3)
-        let solidHair = hair.grown(by: -thin).grown(by: thin)
-        let solidPerson = person.grown(by: -thin).grown(by: thin)
-        return solidHair.grown(by: reach)
+        let side = Double(max(hair.width, hair.height)), reach = max(3, Int(side * (0.012 + 0.028 * clamp01(strength)))), thin = max(1, reach / 3)
+        let solidHair = hair.grown(by: -thin).grown(by: thin), solidPerson = person.grown(by: -thin).grown(by: thin)
+        // The person's outline also holds fingers and glasses: there, only what is thinner still counts as a strand
+        let strands = hair.thinParts(thin).combined(with: person.thinParts(max(1, thin / 3)), .add)
+        // Faint strands count in full, the grain of a soft edge not at all; nor does a round edge, which leaves a pixel or so
+        let marked = Mask(width: hair.width, height: hair.height, values: strands.values.map { UInt8(clamp((Int($0) - 24) * 255 / 72, 0, 255)) })
+            .combined(with: solidHair.grown(by: 2), .subtract)
+            .combined(with: solidPerson.grown(by: 2), .subtract)
+        guard !marked.isEmpty else { return marked }
+        return marked.combined(with: solidHair.grown(by: reach), .intersect)
+            .grown(by: 2)
             .combined(with: solidHair, .subtract)
             .combined(with: solidPerson.grown(by: 1), .subtract)
             .feathered(1.2)
