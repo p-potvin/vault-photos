@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Mon, 28 Dec 2026 (v0.12.0: Free Transform, Select and Mask, object selection, pen tool)
+Last updated: Mon, 28 Dec 2026 (iPhone app 0.1.0 in `ios/`, never built yet)
 
 ## Mandate
 
@@ -89,6 +89,13 @@ and People through the vault-raggae gateway and works on local folders when the 
 - Query times on the live store: library page 0.9 ms (query), ~15 ms end to end; timeline 26-44 ms.
 
 ## In flight
+
+- **iPhone app 0.1.0** (`ios/`, Mon 28 Dec, cloud session): SwiftUI for iOS 26; library, people, places, search, albums,
+  viewer, layered editor, heavy AI through Vision on the PC. Setup, limits and what runs where: `ios/README.md`.
+  Checked on Linux: the core's 34 unit tests (colours equal to the desktop's; `.vpdoc` and `.psd` read both ways), and the
+  interface type-checked against hand-written stand-ins for Apple's frameworks. **Not checked: an Xcode build, the app on a
+  phone, any live call to the gateway or Vision.** Expect some compile errors in the first build's log.
+  Owed by michael: the first build (Actions tab, after the merge) and `tailscale serve --tcp=7717 tcp://localhost:7717`.
 
 - **vaultwares-themes#31 (michael merges)** holds the vaultnoir this app uses (Geist Mono): the submodule points at a
   commit of its branch, which stays valid after a merge commit. Merge it first.

@@ -2,7 +2,7 @@
 
 # Vault Photos
 
-Windows Electron photo library and editor, migrated from Vault Explorer's Photos section.
+Windows Electron photo library and editor, migrated from Vault Explorer's Photos section. The iPhone app is in [`ios/`](ios/README.md).
 
 ## Run
 

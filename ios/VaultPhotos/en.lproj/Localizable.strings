@@ -1,0 +1,2 @@
+/* English is what the code says; this file only tells iOS that the language is there. */
+"OK" = "OK";

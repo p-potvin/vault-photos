@@ -1,0 +1,3 @@
+"NSPhotoLibraryUsageDescription" = "Affiche et retouche les photos de cet iPhone, quand tu les choisis comme source.";
+"NSPhotoLibraryAddUsageDescription" = "Enregistre les photos retouchées dans ta photothèque quand tu le demandes.";
+"NSLocalNetworkUsageDescription" = "Joint ton propre PC pour sa photothèque et son service Vision.";

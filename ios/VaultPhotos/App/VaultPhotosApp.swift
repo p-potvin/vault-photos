@@ -1,0 +1,62 @@
+import SwiftUI
+
+@main
+struct VaultPhotosApp: App {
+    @State private var app = AppModel()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(app)
+                .tint(Color("AccentColor"))
+        }
+    }
+}
+
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        TabView(selection: $app.tab) {
+            Tab("Library", systemImage: "photo.on.rectangle.angled", value: AppModel.Section.library) { LibraryView() }
+            Tab("Collections", systemImage: "square.stack", value: AppModel.Section.collections) { CollectionsView() }
+            Tab(value: AppModel.Section.search, role: .search) { SearchView() }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .onOpenURL { url in app.open(url) }
+        .editorHost(root: true)
+    }
+}
+
+/// Only the screen on top may present another. Each full screen registers here, and the last one shows the editor and the alerts.
+private struct EditorHost: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @State private var id = UUID()
+    let root: Bool
+
+    private var onTop: Bool { root ? app.hosts.isEmpty : app.hosts.last == id }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if !root && !app.hosts.contains(id) { app.hosts.append(id) } }
+            .fullScreenCover(item: Binding(get: { onTop ? app.editing : nil }, set: { if $0 == nil { app.editing = nil } })) { request in EditorScreen(request: request) }
+            .problemAlert(when: onTop && app.editing == nil)
+    }
+}
+
+private struct ProblemAlert: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let when: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("Something went wrong", isPresented: Binding(get: { when && app.problem != nil }, set: { if !$0 { app.problem = nil } })) {
+            Button("OK") {}
+        } message: { Text(verbatim: app.problem ?? "") }
+    }
+}
+
+extension View {
+    func editorHost(root: Bool = false) -> some View { modifier(EditorHost(root: root)) }
+    func problemAlert(when: Bool) -> some View { modifier(ProblemAlert(when: when)) }
+}
