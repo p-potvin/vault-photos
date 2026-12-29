@@ -6,11 +6,10 @@ with layers. Models too heavy for a phone run in the Vision service on the PC.
 ## Setting up
 
 1. **Gateway**: `http://100.71.101.21:8750` (vault-raggae), reached over Tailscale. It is the default in Settings.
-2. **Vision**: it listens on the PC itself only. To let the phone reach it, run this once on the PC, with Vision running:
-   `tailscale serve --tcp=7717 tcp://localhost:7718`
-   Mind the two numbers: 7718 is Vision's door for other devices (Vision 0.2.0 or later). It takes pictures only, and
-   refuses paths of files on the PC. Vision has no login, so every device your tailnet's access rules let through can
-   use it. If you shared `localhost:7717` before, the command above replaces it. `tailscale serve status` shows what is shared.
+2. **Vision**: `http://100.71.101.21:7717`, also the default (Vision 0.3.0 or later). The runnable "Vision Server" on the
+   PC keeps it running, and your tailnet's access rules must let the phone reach port 7717. Other devices can only send
+   pictures: it refuses paths of files on the PC. Vision has no login, so every device those rules let through can use
+   it. Don't use `tailscale serve` for it: requests would then look like the PC's own.
 3. **Settings > Save and check** tries both. Another address needs its own exception in `VaultPhotos/Info.plist`
    (`NSAppTransportSecurity`) unless it answers over https.
 
