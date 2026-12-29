@@ -7,7 +7,11 @@ struct PeopleView: View {
     @State private var search = ""
     @State private var state = PhotoFeed.State.idle
 
+    /// What `people` was read for: coming back from a person keeps the list and its place.
+    @State private var listed: Key?
+
     private struct Key: Hashable { var gallery: Gallery; var search: String; var generation: Int }
+    private var key: Key { Key(gallery: gallery, search: search, generation: app.generation) }
 
     var body: some View {
         ScrollView {
@@ -15,7 +19,8 @@ struct PeopleView: View {
                 ForEach(people) { person in
                     NavigationLink { PersonScreen(gallery: gallery, person: person) } label: { face(person) }
                         .buttonStyle(.plain)
-                        .task { if person == people.last { await more() } }
+                        // Not the tile's own work, which would stop when it scrolls away
+                        .onAppear { if person == people.last { Task { await more() } } }
                 }
             }
             .padding(16)
@@ -33,11 +38,12 @@ struct PeopleView: View {
                 }
             }
         }
-        .task(id: Key(gallery: gallery, search: search, generation: app.generation)) {
+        .task(id: key) {
             if app.settings.safeOnly && gallery.adult { return gallery = .celebrities }
+            guard listed != key || people.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(search.isEmpty ? 0 : 300))
             guard !Task.isCancelled else { return }
-            people = []; state = .idle
+            people = []; state = .idle; listed = key
             await more()
         }
     }
@@ -53,13 +59,18 @@ struct PeopleView: View {
     }
 
     private func more() async {
-        guard state == .idle else { return }
+        guard state == .idle, listed == key else { return }
+        let mine = key
         state = .loading
         do {
             let had = Set(people.map(\.id)), page = try await app.gateway().people(gallery, search: search, offset: people.count)
+            // Another list was asked for meanwhile
+            guard mine == listed else { return }
             people += page.filter { !had.contains($0.id) }
             state = page.count < 120 ? .done : .idle
-        } catch is CancellationError { state = .idle } catch { state = .failed(words(for: error)) }
+        } catch {
+            if mine == listed { state = error is CancellationError ? .idle : .failed(words(for: error)) }
+        }
     }
 }
 
@@ -77,7 +88,7 @@ struct PersonScreen: View {
             .navigationTitle(Text(verbatim: person.title))
             .toolbarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Rename", systemImage: "pencil") { name = person.title; renaming = true } } }
-            .task(id: app.generation) { await feed.restart(app.personFeed(gallery, person)) }
+            .task(id: app.generation) { await feed.open(app.generation, app.personFeed(gallery, person)) }
             .alert("Rename person", isPresented: $renaming) {
                 TextField("Name", text: $name)
                 Button("Cancel", role: .cancel) {}

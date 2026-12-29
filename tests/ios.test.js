@@ -52,7 +52,7 @@ test('every sentence of the iPhone app has a French one', () => {
 
     // Not shown, or the same in every language
     const other = /verbatim: ?$|systemImage: ?$|systemName: ?$|forResource: ?$|named: ?$|Color\($|CIFilter\(name: ?$|applyingFilter\($|filter\($|importedAs: ?$|infoDictionary\?\[$/;
-    const names = new Set(['ACES', 'Filmic', 'Reinhard', 'Sobel', 'Canny', 'JPEG', 'JPEG XL', 'OpenEXR', 'Photoshop', 'Vault Photos', 'VaultPhotos', 'AccentColor', 'Projects', 'Project', 'ISO \u0000', 'Photo \u0000.\u0000']);
+    const names = new Set(['ACES', 'Filmic', 'Reinhard', 'Sobel', 'Canny', 'JPEG', 'JPEG XL', 'OpenEXR', 'Photoshop', 'Vault Photos', 'VaultPhotos', 'AccentColor', 'Projects', 'Project', 'Recovery', 'ISO \u0000', 'Photo \u0000.\u0000']);
     const missing = [];
     for (const file of swift.filter(f => !f.startsWith('Core'))) {
         for (const line of read(app, file).split('\n')) {
@@ -66,7 +66,7 @@ test('every sentence of the iPhone app has a French one', () => {
     }
     // Sentences of the core, looked up when they are shown
     for (const file of swift.filter(f => f.startsWith('Core'))) {
-        for (const [, text] of read(app, file).matchAll(/(?:errorDescription|message): "([^"\\]+)"/g)) if (!known.has(text)) missing.push(`${file}: ${text}`);
+        for (const [, text] of read(app, file).matchAll(/(?:errorDescription|message|FileNote\(text): "([^"\\]+)"/g)) if (!known.has(text.replaceAll('%@', '\u0000'))) missing.push(`${file}: ${text}`);
     }
     assert.deepEqual([...new Set(missing)], []);
 });

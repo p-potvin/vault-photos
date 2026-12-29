@@ -48,6 +48,9 @@ struct ViewerView: View {
         .overlay(alignment: .bottom) { if bars { bottomBar.transition(.opacity) } }
         .statusBarHidden(!bars)
         .task(id: playing) { await slideshow() }
+        // Nobody touches the screen during a slideshow: it must not go dark
+        .onChange(of: playing) { UIApplication.shared.isIdleTimerDisabled = playing }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(item: $info) { InfoSheet(photo: $0) }
         .sheet(item: $faces) { FacesSheet(photo: $0) }
         .sheet(item: $similar, onDismiss: { app.hosts.removeLast() }) { SimilarSheet(photo: $0).editorHost() }
@@ -142,7 +145,10 @@ struct ViewerView: View {
     }
 
     private func save(_ photo: PhotoRef) {
-        Task { do { try await PhoneLibrary.add(app.images.original(photo)) } catch { app.problem = words(for: error) } }
+        Task { do {
+            let data = try await app.images.original(photo)
+            try await PhoneLibrary.add(data, origin: ImageStore.origin(photo, data))
+        } catch { app.problem = words(for: error) } }
     }
 }
 

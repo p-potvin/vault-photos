@@ -7,11 +7,27 @@ struct PictureCodec {
     /// Any layer but an adjustment, as pixels and the place of their top left corner.
     var pixels: (Layer, EditorDocument) throws -> (image: Bitmap, x: Int, y: Int)
     var merged: (EditorDocument) throws -> Bitmap
+    /// The colour profile that names a document's space.
+    var profile: (_ wideGamut: Bool) -> Data? = { _ in nil }
+}
+
+/// What a file's colour profile asks for: the space to work in, and how its numbers get there.
+struct ColorProfile {
+    var wideGamut: Bool
+    var convert: (Bitmap) throws -> Bitmap
+}
+
+/// Something in a file that didn't come along as it was. `text` is looked up in the reader's language; %@ is `name`.
+struct FileNote: Hashable, Sendable {
+    var text: String
+    var name: String?
+    static let groups = FileNote(text: "Groups were opened up")
 }
 
 /// Vault Photos' own project file, as the desktop editor reads and writes it (src/editor/formats/vpdoc.js).
 enum Vpdoc {
     static let mimetype = "application/x-vault-photos-document"
+    private static let originKey = "iPhoneOrigin"
 
     static func write(_ doc: EditorDocument, codec: PictureCodec) throws -> Data {
         var files: [(name: String, data: Data)] = [("mimetype", Data(mimetype.utf8))]
@@ -60,14 +76,14 @@ enum Vpdoc {
         _ = try add("Thumbnails/thumbnail.png", merged.fitted(256))
         let manifest: [String: Any] = [
             "schemaVersion": 1, "application": "vault-photos", "width": doc.width, "height": doc.height, "dpi": 72, "colorSpace": doc.wideGamut ? "Display P3" : "sRGB",
-            "bitDepth": 8, "hasHdrFloat": false, "layers": layers, "guides": [Any](), "channels": channels, "history": [Any](), "metadata": [String: Any](),
+            "bitDepth": 8, "hasHdrFloat": false, "layers": layers, "guides": [Any](), "channels": channels, "history": [Any](), "metadata": doc.origin.map { [originKey: $0.base64EncodedString()] } ?? [:],
             "paths": try JSONSerialization.jsonObject(with: JSONEncoder().encode(doc.paths)), "name": doc.name, "activeLayerId": doc.activeID ?? NSNull(),
         ]
         files.insert(("manifest.json", try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys])), at: 1)
         return Zip.write(files)
     }
 
-    static func read(_ data: Data, codec: PictureCodec, maxPixels: Int = 60_000_000) throws -> (EditorDocument, warnings: [String]) {
+    static func read(_ data: Data, codec: PictureCodec, maxPixels: Int = 60_000_000) throws -> (EditorDocument, warnings: [FileNote]) {
         let files = try Zip.read(data)
         guard let raw = files["manifest.json"], let manifest = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
             throw FileProblem(errorDescription: "The project has no contents list")
@@ -76,7 +92,12 @@ enum Vpdoc {
         guard let width = manifest["width"] as? Int, let height = manifest["height"] as? Int, width > 0, height > 0, width <= 30_000, height <= 30_000, width * height <= maxPixels else {
             throw FileProblem(errorDescription: "The project is too big for this phone")
         }
-        var warnings: [String] = []
+        var warnings: [FileNote] = []
+        func note(_ text: FileNote) { if !warnings.contains(text) { warnings.append(text) } }
+        func adjustment(_ json: [String: Any]) -> AdjustParams {
+            if AdjustParams.hasUnknownEffect(json) { note(FileNote(text: "Some of the desktop's effects aren't shown here, such as wave, perspective or liquify. Saving here leaves them out.")) }
+            return AdjustParams(json: json)
+        }
         func picture(_ name: Any?) throws -> Bitmap? {
             guard let name = name as? String, let png = files[name] else { return nil }
             return try codec.decodePNG(png)
@@ -87,14 +108,14 @@ enum Vpdoc {
             try items.flatMap { item -> [Layer] in
                 let visible = item["visible"] as? Bool ?? true, opacity = number(item["opacity"], 1)
                 if let children = item["children"] as? [[String: Any]] {
-                    if !warnings.contains("Groups were opened up") { warnings.append("Groups were opened up") }
+                    note(.groups)
                     return try layers(children, hidden || !visible, groupOpacity * opacity)
                 }
                 let x = number(item["x"], 0), y = number(item["y"], 0), image = try picture(item["src"])
                 var content: Layer.Content?, transform = Affine.translation(x, y)
                 switch item["type"] as? String {
                 case "adjustment":
-                    content = .adjustment(AdjustParams(json: item["params"] as? [String: Any] ?? [:]))
+                    content = .adjustment(adjustment(item["params"] as? [String: Any] ?? [:]))
                     transform = .identity
                 case "text":
                     if let meta = item["textMeta"] as? [String: Any] {
@@ -128,7 +149,7 @@ enum Vpdoc {
                 layer.locked = item["locked"] as? Bool ?? false
                 layer.clipped = item["clipping"] as? Bool ?? false
                 let mode = item["blendMode"] as? String ?? "normal"
-                if let blend = Blend(rawValue: mode) { layer.blend = blend } else if mode != "pass-through" { warnings.append("Blend mode \(mode) became normal") }
+                if let blend = Blend(rawValue: mode) { layer.blend = blend } else if mode != "pass-through" { note(FileNote(text: "Blend mode %@ became normal", name: mode)) }
                 if let mask = item["mask"] as? [String: Any], let grey = try picture(mask["src"]) {
                     let mx = Int(number(mask["x"], x)), my = Int(number(mask["y"], y)), outside = UInt8(clamp(number(mask["defaultColor"], 255), 0, 255))
                     let placed = grey.greyMask.cropped(to: IntRect(x: -mx, y: -my, width: width, height: height), fill: outside)
@@ -144,6 +165,12 @@ enum Vpdoc {
         guard !doc.layers.isEmpty else { throw FileProblem(errorDescription: "The project has no layer this app can read") }
         let wanted = manifest["activeLayerId"] as? String
         doc.activeID = doc.layers.contains { $0.id == wanted } ? wanted : doc.layers.last?.id
+        // The desktop's sliders work on the whole picture without a layer; here they are one, on top
+        if let live = manifest["liveAdjustments"] as? [String: Any] {
+            let params = adjustment(live)
+            if params.resolved.isVisible { doc.layers.append(Layer(name: "Adjustments", content: .adjustment(params))) }
+        }
+        doc.origin = ((manifest["metadata"] as? [String: Any])?[originKey] as? String).flatMap { Data(base64Encoded: $0) }
         doc.wideGamut = (manifest["colorSpace"] as? String ?? "").lowercased().contains("p3")
         for channel in manifest["channels"] as? [[String: Any]] ?? [] {
             if let grey = try picture(channel["src"]), grey.width == width, grey.height == height {

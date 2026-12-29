@@ -167,20 +167,28 @@ final class EditorModel {
     @ObservationIgnored var session: (picture: EditorDocument, id: String, scale: Double)?
     @ObservationIgnored private var edges: (picture: EditorDocument, map: EdgeMap, scale: Double)?
     @ObservationIgnored private var queue: Task<Void, Never>?
+    /// Changes still being made, the last one at the end.
+    private var pending: [(id: UUID, task: Task<Void, Never>)] = []
+    /// A colour being picked, which becomes one step once it rests.
+    private var settling: Task<Void, Never>?
+    @ObservationIgnored private var closed = false
+    /// Where unsaved work is kept while the app is in the background.
+    @ObservationIgnored private var recovery = AppModel.newRecoveryFile()
 
-    init(app: AppModel, document: EditorDocument) {
+    /// `saved`: the document is what a file holds already.
+    init(app: AppModel, document: EditorDocument, saved: Bool = true) {
         self.app = app
         self.document = document
         history = History(document)
-        savedAt = 0
+        savedAt = saved ? 0 : nil
     }
 
     // MARK: History
 
-    var dirty: Bool { savedAt != history.index }
-    func markSaved() { savedAt = history.index }
+    var dirty: Bool { savedAt != history.index || !pending.isEmpty || settling != nil }
 
     func commit(_ name: String) {
+        settling?.cancel(); settling = nil
         guard document != history.current else { return }
         if let savedAt, savedAt > history.index { self.savedAt = nil }
         let trimmedBefore = history.steps.count
@@ -190,21 +198,71 @@ final class EditorModel {
         renderer.trim(to: document)
     }
 
-    func undo() { if work == nil && history.canUndo { go(history.index - 1) } }
-    func redo() { if work == nil && history.canRedo { go(history.index + 1) } }
-    func go(_ i: Int) { history.go(to: i); document = history.current; resetCrop() }
+    var canUndo: Bool { work == nil && (history.canUndo || !pending.isEmpty || settling != nil) }
+    var canRedo: Bool { work == nil && history.canRedo && pending.isEmpty && settling == nil }
+
+    /// Takes back the last thing done, also when that is still being worked out.
+    func undo() {
+        guard canUndo else { return }
+        flush()
+        if let last = pending.popLast() {
+            last.task.cancel()
+            // A layer made for it goes too; which layer is active stays
+            if pending.isEmpty { restore() }
+            return
+        }
+        if history.canUndo { go(history.index - 1) }
+    }
+
+    func redo() { if canRedo { go(history.index + 1) } }
+
+    func go(_ i: Int) {
+        flush()
+        pending.forEach { $0.task.cancel() }
+        pending = []
+        history.go(to: i)
+        document = history.current
+        resetCrop()
+    }
+
+    private func restore() {
+        let active = document.activeID
+        document = history.current
+        if document.layers.contains(where: { $0.id == active }) { document.activeID = active }
+    }
+
+    /// Makes the step for a colour that was just picked.
+    private func flush() { if settling != nil { commit(String(localized: "Adjust")) } }
+
+    /// The colour picker reports every colour the finger passes, and no end: the step is made when it has rested.
+    func settleSoon() {
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { self?.flush() }
+        }
+    }
+
+    /// Waits for the changes still being made, so that a file has them.
+    func settled() async {
+        flush()
+        while let last = pending.last { await last.task.value }
+    }
 
     // MARK: Changing things
 
     /// Runs a change off the main thread on the latest document, one after the other. Should the document change meanwhile
     /// (a slider, another layer), the change is made again on the new one, so nothing is lost.
-    func edit(_ name: String, _ title: LocalizedStringKey? = nil, _ change: @escaping @Sendable (EditorDocument) throws -> EditorDocument) {
-        let before = queue
+    /// `after` holds the title back for that long: a quick change shows none.
+    func edit(_ name: String, _ title: LocalizedStringKey? = nil, after delay: Duration = .zero, _ change: @escaping @Sendable (EditorDocument) throws -> EditorDocument) {
+        flush()
+        let before = queue, id = UUID()
         let task = Task { [weak self] in
             await before?.value
             guard let self else { return }
+            defer { pending.removeAll { $0.id == id } }
             do {
-                for _ in 0..<5 {
+                for _ in 0..<5 where !Task.isCancelled {
                     let start = document
                     let out = try await Task.detached(priority: .userInitiated) { try change(start) }.value
                     guard !Task.isCancelled else { break }
@@ -213,18 +271,25 @@ final class EditorModel {
             } catch { message = words(for: error) }
         }
         queue = task
-        if let title { show(title, task) }
+        pending.append((id, task))
+        if let title { show(title, task, after: delay) }
     }
 
-    private func show(_ title: LocalizedStringKey, _ task: Task<Void, Never>) {
+    private func show(_ title: LocalizedStringKey, _ task: Task<Void, Never>, after delay: Duration = .zero) {
         let item = Work(title: title, task: task)
-        work = item
-        Task { await task.value; if work?.id == item.id { work = nil } }
+        if delay == .zero { work = item }
+        Task {
+            let late = Task { try? await Task.sleep(for: delay); if delay != .zero && !Task.isCancelled && work == nil { work = item } }
+            await task.value
+            late.cancel()
+            if work?.id == item.id { work = nil }
+        }
     }
 
     /// A call to the PC, or anything long: shown with a stop button.
     func run(_ title: LocalizedStringKey, _ body: @escaping @MainActor () async throws -> Void) {
         guard work == nil else { return }
+        flush()
         let before = queue
         let task = Task { [weak self] in
             await before?.value
@@ -235,6 +300,15 @@ final class EditorModel {
     }
 
     func stop() { work?.task?.cancel(); work = nil; queue = nil }
+
+    /// The editor is closing: nothing of it is wanted any more, and neither is the copy kept for a crash.
+    func close() {
+        closed = true
+        stop()
+        settling?.cancel()
+        pending.forEach { $0.task.cancel() }
+        app.dropRecovery(recovery)
+    }
 
     /// Changes that are instant: names, order, opacity, a finished slider.
     func change(_ name: String, _ body: (inout EditorDocument) -> Void) { body(&document); commit(name) }
@@ -264,7 +338,7 @@ final class EditorModel {
         let below = document, renderer = renderer, id = adjustmentID
         run("Enhancing") { [self] in
             let auto = await Task.detached { AdjustParams.autoEnhance(renderer.preview({ var d = below; if let id { d.update(id) { $0.visible = false } }; return d }(), side: 512)) }.value
-            params = auto
+            params = params.enhanced(by: auto)
             commit(String(localized: "Auto enhance"))
         }
     }
@@ -473,26 +547,26 @@ final class EditorModel {
 
     // MARK: Painting
 
-    /// Brushes need a layer of pixels. Painting on an adjustment works on its mask; on words or a shape, on a layer above.
-    private func paintTarget() -> String? {
-        guard let layer = document.active else { return nil }
+    /// The layer whose pixels a tool changes. New colour can go on an empty layer above words, a shape or an adjustment
+    /// (`blank`); what works on pixels that are there takes the nearest ones below an adjustment.
+    private func paintTarget(blank: Bool) -> String? {
+        guard let i = document.activeIndex else { return nil }
+        var layer = document.layers[i]
+        if layer.isAdjustment, !blank, let below = document.layers[..<i].last(where: { $0.visible && $0.bitmap != nil }) { layer = below }
         if layer.locked { message = String(localized: "This layer is locked"); return nil }
         if layer.bitmap != nil { return layer.id }
-        if paintMode == .brush || paintMode == .bucket || paintMode == .gradient || paintMode == .radial {
-            document.insert(Layer(name: String(localized: "Paint"), content: .raster(Bitmap(width: document.width, height: document.height))))
-            return document.activeID
-        }
-        message = String(localized: "Choose a layer with pixels first")
-        return nil
+        guard blank else { message = String(localized: "Choose a layer with pixels first"); return nil }
+        document.insert(Layer(name: String(localized: "Paint"), content: .raster(Bitmap(width: document.width, height: document.height))))
+        return document.activeID
     }
 
     private func makeStroke(_ points: [Point]) -> Stroke {
         Stroke(points: points, size: max(1, brushRadius * 2), hardness: brushHardness, opacity: brushOpacity)
     }
 
-    private func apply(_ effect: Retouch.Effect, _ stroke: Stroke, to id: String, _ name: String) {
+    private func apply(_ effect: Retouch.Effect, _ stroke: Stroke, to id: String, _ name: String, _ title: LocalizedStringKey? = nil) {
         let renderer = renderer
-        edit(name) { doc in
+        edit(name, title, after: .milliseconds(500)) { doc in
             var out = doc
             guard let layer = doc.layers.first(where: { $0.id == id }) else { return doc }
             let done = Retouch.apply(effect, stroke: stroke, to: renderer.baked(layer, doc), selection: doc.selection)
@@ -506,10 +580,10 @@ final class EditorModel {
         switch paintMode {
         case .eyedropper: pickColor(b)
         case .hide, .reveal: paintMask(points, reveal: paintMode == .reveal)
-        case .brush: if let id = paintTarget() { apply(.paint(ink), makeStroke(points), to: id, String(localized: "Brush")) }
-        case .eraser: if let id = paintTarget() { apply(.erase, makeStroke(points), to: id, String(localized: "Eraser")) }
+        case .brush: if let id = paintTarget(blank: true) { apply(.paint(ink), makeStroke(points), to: id, String(localized: "Brush")) }
+        case .eraser: if let id = paintTarget(blank: false) { apply(.erase, makeStroke(points), to: id, String(localized: "Eraser")) }
         case .bucket:
-            guard let id = paintTarget() else { return }
+            guard let id = paintTarget(blank: true) else { return }
             let tolerance = tolerance, contiguous = contiguous
             edit(String(localized: "Fill")) { doc in
                 var out = doc
@@ -521,7 +595,7 @@ final class EditorModel {
                 return out
             }
         case .gradient, .radial:
-            guard moved, let id = paintTarget() else { return }
+            guard moved, let id = paintTarget(blank: true) else { return }
             let radial = paintMode == .radial
             edit(String(localized: "Gradient")) { doc in
                 var out = doc
@@ -559,11 +633,11 @@ final class EditorModel {
     private func finishRetouch(_ points: [Point], _ a: Point, _ b: Point, _ moved: Bool) {
         if retouchMode == .clone && cloneSource == nil { cloneSource = b; cloneOffset = nil; return }
         if retouchMode == .remove { return removeWithStroke(makeStroke(points)) }
-        guard let id = paintTarget() else { return }
+        guard let id = paintTarget(blank: false) else { return }
         let stroke = makeStroke(points), name = String(localized: String.LocalizationValue(retouchMode.rawValue))
         switch retouchMode {
         case .remove: break
-        case .heal: apply(.heal, stroke, to: id, name)
+        case .heal: apply(.heal, stroke, to: id, name, "Healing")
         case .clone:
             if cloneOffset == nil, let cloneSource { cloneOffset = cloneSource - a }
             if let cloneOffset { apply(.clone(cloneOffset), stroke, to: id, name) }
@@ -745,8 +819,12 @@ final class EditorModel {
 
     func mergeDown(_ id: String) {
         let renderer = renderer
+        guard let at = document.layers.firstIndex(where: { $0.id == id }), at > 0 else { return }
+        if document.layers[at - 1].isAdjustment { return message = String(localized: "The layer below is an adjustment: use Merge visible instead") }
+        // What is hidden isn't drawn, so merging it would throw it away
+        if !document.layers[at].visible || !document.layers[at - 1].visible { return message = String(localized: "Show both layers before merging them") }
         edit(String(localized: "Merge down")) { doc in
-            guard let i = doc.layers.firstIndex(where: { $0.id == id }), i > 0, !doc.layers[i - 1].isAdjustment else { return doc }
+            guard let i = doc.layers.firstIndex(where: { $0.id == id }), i > 0, !doc.layers[i - 1].isAdjustment, doc.layers[i].visible, doc.layers[i - 1].visible else { return doc }
             var pair = doc, out = doc
             pair.layers = Array(doc.layers[i - 1...i])
             pair.layers[0].opacity = 1; pair.layers[0].blend = .normal; pair.layers[0].clipped = false
@@ -779,7 +857,9 @@ final class EditorModel {
             var out = doc
             let pixels = renderer.baked(layer, doc)
             if cut { out.update(id) { $0.content = .raster(Retouch.clear(pixels, through: mask)); $0.transform = .identity } }
-            out.insert(Layer(name: name, content: .raster(Retouch.clear(pixels, through: mask.inverted()))))
+            // Only what the layer shows is copied: what its mask hides stays hidden
+            let taken = layer.maskEnabled ? layer.mask.map(mask.times) ?? mask : mask
+            out.insert(Layer(name: name, content: .raster(Retouch.clear(pixels, through: taken.inverted()))))
             out.selection = nil
             return out
         }
@@ -799,7 +879,7 @@ final class EditorModel {
 
     func fillSelected() {
         let renderer = renderer, ink = RGB(color), opacity = brushOpacity
-        guard let id = paintTarget() else { return }
+        guard let id = paintTarget(blank: true) else { return }
         edit(String(localized: "Fill")) { doc in
             guard let layer = doc.layers.first(where: { $0.id == id }) else { return doc }
             var out = doc
@@ -811,7 +891,7 @@ final class EditorModel {
 
     func stylize(_ kind: Retouch.Stylize, _ amount: Double) {
         let renderer = renderer
-        guard let id = paintTarget() else { return }
+        guard let id = paintTarget(blank: false) else { return }
         edit(String(localized: String.LocalizationValue(kind.title)), "Working") { doc in
             guard let layer = doc.layers.first(where: { $0.id == id }) else { return doc }
             var out = doc
@@ -831,15 +911,24 @@ final class EditorModel {
             let name = photo.name.isEmpty ? String(localized: "Photo") : (photo.name as NSString).deletingPathExtension
             var document = EditorDocument(name: name, image: image, wideGamut: wide)
             document.layers[0].name = String(localized: "Background")
+            document.origin = ImageStore.origin(photo, data).packed
             let model = EditorModel(app: app, document: document)
             model.reduced = size.map { $0.width * $0.height > maxPixels + 100_000 } ?? false
             return model
+        case .recovered(let file, let project):
+            // Not saved yet, whatever the project's own file holds
+            let codec = Renderer().codec
+            let (document, _) = try await Task.detached(priority: .userInitiated) { try Vpdoc.read(Data(contentsOf: file), codec: codec) }.value
+            let model = EditorModel(app: app, document: document, saved: false)
+            model.projectURL = project
+            model.recovery = file
+            return model
         case .project(let url):
             let codec = Renderer().codec
-            let (document, warnings) = try await Task.detached(priority: .userInitiated) { () -> (EditorDocument, [String]) in
+            let (document, warnings) = try await Task.detached(priority: .userInitiated) { () -> (EditorDocument, [FileNote]) in
                 let data = try Data(contentsOf: url)
                 if url.pathExtension.lowercased() == "psd" {
-                    var (doc, warnings) = try Psd.read(data)
+                    var (doc, warnings) = try Psd.read(data, profile: Pictures.profile)
                     doc.name = url.deletingPathExtension().lastPathComponent
                     return (doc, warnings)
                 }
@@ -847,16 +936,29 @@ final class EditorModel {
             }.value
             let model = EditorModel(app: app, document: document)
             if url.pathExtension.lowercased() == "vpdoc" { model.projectURL = url }
-            if !warnings.isEmpty { model.message = warnings.joined(separator: "\n") }
+            if !warnings.isEmpty { model.message = warnings.map(words(for:)).joined(separator: "\n") }
             return model
         }
     }
 
     func saveProject() async throws {
+        await settled()
         let codec = renderer.codec, url = projectURL ?? AppModel.freeURL(document.name, "vpdoc"), document = document, step = history.index
-        try await Task.detached(priority: .userInitiated) { try Vpdoc.write(document, codec: codec).write(to: url, options: [.atomic, .completeFileProtection]) }.value
+        try await Task.detached(priority: .userInitiated) { try Vpdoc.write(document, codec: codec).write(to: url, options: AppModel.fileOptions) }.value
         projectURL = url
         if history.index == step { savedAt = step }
+        app.dropRecovery(recovery)
+    }
+
+    /// A copy beside the project, in case the system ends the app while it is in the background. The project itself is
+    /// only written when the person saves it.
+    func saveRecovery() async throws {
+        await settled()
+        guard dirty, !closed else { return }
+        let codec = renderer.codec, document = document, file = recovery
+        try await Task.detached(priority: .userInitiated) { try Vpdoc.write(document, codec: codec).write(to: file, options: AppModel.fileOptions) }.value
+        // Saved or closed while it was being written: there is nothing left to recover
+        if dirty && !closed { app.keepRecovery(file, of: projectURL) } else { app.dropRecovery(file) }
     }
 }
 

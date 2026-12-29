@@ -14,20 +14,45 @@ final class PhotoFeed {
     private var seen = Set<PhotoRef>()
     private var load: (String?) async throws -> Page
     private var run = 0
+    /// Belongs to the list, not to the tile that asked for it: scrolling that tile away must not stop the page.
+    private var paging: Task<Void, Never>?
+    private var opened: AnyHashable?
 
     init(_ load: @escaping (String?) async throws -> Page) { self.load = load }
+
+    /// Shows the list called `key`. The one that is there already stays as it is, with its place, when a screen comes back.
+    func open(_ key: some Hashable, _ load: @escaping (String?) async throws -> Page) async {
+        let key = AnyHashable(key)
+        guard opened != key else {
+            if photos.isEmpty { await more() }
+            return
+        }
+        opened = key
+        await restart(load)
+    }
 
     func restart(_ load: ((String?) async throws -> Page)? = nil) async {
         if let load { self.load = load }
         run += 1
+        paging?.cancel(); paging = nil
         photos = []; seen = []; next = nil; hiddenCount = 0; state = .idle
         await more()
     }
 
     func more() async {
-        guard state != .loading, state != .done else { return }
-        state = .loading
-        let mine = run
+        if paging == nil {
+            guard state != .done else { return }
+            state = .loading
+            let mine = run
+            paging = Task {
+                await read(mine)
+                if mine == run { paging = nil }
+            }
+        }
+        await paging?.value
+    }
+
+    private func read(_ mine: Int) async {
         do {
             // A page whose photos were all hidden isn't the end
             repeat {
@@ -63,6 +88,9 @@ extension AppModel {
             return PhotoFeed.Page(photos: page.items.map(PhotoRef.init).filter { !personal.isHidden($0) }, next: page.next)
         }
     }
+
+    /// Another value when the photos on the phone changed. The PC's list is read again by pulling it down.
+    func libraryStamp(_ source: PhotoRef.Source) -> AnyHashable { source == .phone ? phone.stamp : "" }
 
     func searchFeed(_ text: String) -> (String?) async throws -> PhotoFeed.Page {
         { [self] _ in PhotoFeed.Page(photos: try await gateway().search(text).map(PhotoRef.init).filter { !personal.isHidden($0) }) }

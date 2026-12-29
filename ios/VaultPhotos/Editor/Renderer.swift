@@ -10,9 +10,11 @@ final class Renderer: @unchecked Sendable {
     let device = MTLCreateSystemDefaultDevice()
     private let context: CIContext
     private let lock = NSLock()
-    private var pictures: [ObjectIdentifier: CIImage] = [:]
+    /// Each with its bitmap: as long as that is held, no other one can take its address and be mistaken for it.
+    private var pictures: [ObjectIdentifier: (bitmap: Bitmap, image: CIImage)] = [:]
     private var masks: [String: (mask: Mask, image: CIImage)] = [:]
-    private var drawn: [AnyHashable: Bitmap] = [:]
+    /// Words and shapes as pixels, the last used at the end.
+    private var drawn: [(key: AnyHashable, bitmap: Bitmap)] = []
     private var tables: [(params: AdjustParams, size: Int, data: Data)] = []
 
     init() {
@@ -27,9 +29,9 @@ final class Renderer: @unchecked Sendable {
     private func image(_ bitmap: Bitmap) -> CIImage {
         lock.lock(); defer { lock.unlock() }
         let key = ObjectIdentifier(bitmap)
-        if let ready = pictures[key] { return ready }
+        if let ready = pictures[key] { return ready.image }
         let made = CIImage(bitmapData: bitmap.data, bytesPerRow: bitmap.width * 4, size: CGSize(width: bitmap.width, height: bitmap.height), format: .RGBA8, colorSpace: nil)
-        pictures[key] = made
+        pictures[key] = (bitmap, made)
         return made
     }
 
@@ -44,28 +46,52 @@ final class Renderer: @unchecked Sendable {
     /// Forgets pictures that `document` no longer uses.
     func trim(to document: EditorDocument) {
         lock.lock(); defer { lock.unlock() }
-        let used = Set(document.pictures.keys).union(drawn.values.map(ObjectIdentifier.init))
+        let shown = Set(document.layers.compactMap { Self.key($0.content) })
+        drawn.removeAll { !shown.contains($0.key) }
+        let used = document.pictures.union(drawn.map { ObjectIdentifier($0.bitmap) })
         pictures = pictures.filter { used.contains($0.key) }
         let ids = Set(document.layers.map(\.id) + ["selection"])
         masks = masks.filter { ids.contains($0.key) }
-        if drawn.count > 24 { drawn = [:] }
+    }
+
+    private static func key(_ content: Layer.Content) -> AnyHashable? {
+        switch content {
+        case .raster, .adjustment: return nil
+        case .text(let spec): return AnyHashable(spec)
+        case .shape(let spec): return AnyHashable(spec)
+        }
     }
 
     /// A layer's own pixels: words and shapes are drawn at their real size first.
     func content(_ layer: Layer) -> Bitmap? {
-        let key: AnyHashable, draw: () -> Bitmap?
+        let draw: () -> Bitmap?
         switch layer.content {
         case .raster(let bitmap): return bitmap
         case .adjustment: return nil
-        case .text(let spec): key = spec; draw = { Self.draw(spec) }
-        case .shape(let spec): key = spec; draw = { Self.draw(spec) }
+        case .text(let spec): draw = { Self.draw(spec) }
+        case .shape(let spec): draw = { Self.draw(spec) }
         }
-        lock.lock()
-        if let ready = drawn[key] { lock.unlock(); return ready }
-        lock.unlock()
+        guard let key = Self.key(layer.content) else { return nil }
+        if let ready = recall(key) { return ready }
         guard let made = draw() else { return nil }
-        lock.lock(); drawn[key] = made; lock.unlock()
+        lock.lock(); defer { lock.unlock() }
+        drawn.append((key, made))
+        // Typing or a size slider draws the words anew at every step: only the last few of those are kept
+        var bytes = drawn.reduce(0) { $0 + $1.bitmap.data.count }
+        while drawn.count > 64 || (drawn.count > 4 && bytes > 160_000_000) {
+            let old = drawn.removeFirst()
+            bytes -= old.bitmap.data.count
+            pictures[ObjectIdentifier(old.bitmap)] = nil
+        }
         return made
+    }
+
+    private func recall(_ key: AnyHashable) -> Bitmap? {
+        lock.lock(); defer { lock.unlock() }
+        guard let i = drawn.lastIndex(where: { $0.key == key }) else { return nil }
+        let found = drawn.remove(at: i)
+        drawn.append(found)
+        return found.bitmap
     }
 
     static func font(_ spec: TextSpec) -> UIFont {
@@ -233,7 +259,8 @@ final class Renderer: @unchecked Sendable {
         return out.withUnsafeBytes { Data($0) }
     }
 
-    func adjust(_ input: CIImage, _ p: AdjustParams, canvas: CGRect, scale: Double, coarse: Bool) -> CIImage {
+    func adjust(_ input: CIImage, _ params: AdjustParams, canvas: CGRect, scale: Double, coarse: Bool) -> CIImage {
+        let p = params.resolved
         var image = input
         /// Sizes are in document pixels; an edge filter reads past the border, so the border is stretched first.
         func filter(_ name: String, _ parameters: [String: Any], edges: Bool = true) {
@@ -390,7 +417,8 @@ final class Renderer: @unchecked Sendable {
                 if let at = layer.transform.wholePixelOffset, let bitmap = self.content(layer) { return (bitmap, at.x, at.y) }
                 return (self.baked(layer, doc), 0, 0)
             },
-            merged: { self.merged($0) })
+            merged: { self.merged($0) },
+            profile: { Pictures.space($0).copyICCData() as Data? })
     }
 }
 

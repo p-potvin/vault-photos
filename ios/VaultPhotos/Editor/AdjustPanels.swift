@@ -309,7 +309,7 @@ private struct SplitEditor: View {
             ValueSlider(title: "Amount", value: Binding(get: { model.params.duotone?.amount ?? 1 }, set: { model.params.duotone?.amount = $0 }), range: 0...1, neutral: 1) { model.settle($0) }
         }
     }
-    private func color(_ css: String, _ set: @escaping (String) -> Void) -> Binding<Color> { Binding(get: { Color(UIColor(css: css)) }, set: { set(UIColor($0).css); model.settle(false) }) }
+    private func color(_ css: String, _ set: @escaping (String) -> Void) -> Binding<Color> { Binding(get: { Color(UIColor(css: css)) }, set: { set(UIColor($0).css); model.settleSoon() }) }
 }
 
 private struct MixerEditor: View {
@@ -438,7 +438,7 @@ struct EffectsPanel: View {
                         pixels([.oilPaint, .glitch])
                     case .frame:
                         ValueSlider(title: "Width", value: Binding(get: { model.params.frame?.width ?? 0 }, set: { new in var f = model.params.frame ?? FrameSpec(); f.width = new.rounded(); model.params.frame = f.width > 0 ? f : nil }), range: 0...Double(max(20, min(model.document.width, model.document.height) / 5)), whole: true) { model.settle($0) }
-                        ColorPicker("Frame colour", selection: Binding(get: { Color(UIColor(css: model.params.frame?.color ?? "#ffffff")) }, set: { var f = model.params.frame ?? FrameSpec(width: 40); f.color = UIColor($0).css; model.params.frame = f; model.settle(false) }), supportsOpacity: false).font(.footnote)
+                        ColorPicker("Frame colour", selection: Binding(get: { Color(UIColor(css: model.params.frame?.color ?? "#ffffff")) }, set: { var f = model.params.frame ?? FrameSpec(width: 40); f.color = UIColor($0).css; model.params.frame = f; model.settleSoon() }), supportsOpacity: false).font(.footnote)
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 10)

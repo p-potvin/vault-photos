@@ -1,0 +1,24 @@
+name: iPhone core tests
+
+# Not the app build, which stays manual (ios-unsigned-build.yml). Linux has no SwiftUI: the core is built and tested here,
+# and the rest is only checked for syntax.
+on:
+  pull_request:
+    paths: ["ios/**", "renderer/world-110m.js", ".github/workflows/ios-core-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax of every file
+        run: find ios/VaultPhotos -name "*.swift" -print0 | xargs -0 swiftc -frontend -parse
+      - name: Core tests
+        working-directory: ios
+        run: |
+          cp ../renderer/world-110m.js Tests/
+          swift test -Xswiftc -O 2>&1

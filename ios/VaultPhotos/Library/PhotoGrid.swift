@@ -262,7 +262,7 @@ struct SharedFiles: Identifiable {
         let folder = try Self.folder()
         var out: [URL] = []
         for (n, photo) in photos.enumerated() {
-            let data = try await images.original(photo), name = photo.name.isEmpty ? "Photo \(n + 1).\(data.starts(with: [0xff, 0xd8]) ? "jpg" : "heic")" : photo.name
+            let data = try await images.original(photo), name = photo.name.isEmpty ? "Photo \(n + 1).\(Pictures.ending(data))" : photo.name
             var url = folder.appending(path: name)
             if out.contains(url) { url = folder.appending(path: "\(n + 1) \(name)") }
             try data.write(to: url)

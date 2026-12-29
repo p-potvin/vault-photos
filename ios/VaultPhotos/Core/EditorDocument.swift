@@ -186,6 +186,8 @@ struct EditorDocument: Hashable, @unchecked Sendable {
     var selection: Mask?
     var savedSelections: [SavedSelection] = []
     var paths: [VectorPath] = []
+    /// The original file's date, place and camera, packed by the app: an export gives them back.
+    var origin: Data?
 
     init(name: String, image: Bitmap, wideGamut: Bool = false) {
         let layer = Layer(name: "Background", content: .raster(image))
@@ -268,10 +270,14 @@ struct EditorDocument: Hashable, @unchecked Sendable {
         return ((width * c - height * s) / k, (height * c - width * s) / k)
     }
 
-    /// Rough memory of the parts that count.
-    var pictures: [ObjectIdentifier: Int] {
-        var out: [ObjectIdentifier: Int] = [:]
-        for case .raster(let image) in layers.map(\.content) { out[ObjectIdentifier(image)] = image.data.count }
+    /// The pictures of its layers.
+    var pictures: Set<ObjectIdentifier> { Set(layers.compactMap { $0.bitmap.map(ObjectIdentifier.init) }) }
+
+    /// The bytes of its pictures and masks, by where they sit in memory: what two documents share has the same place.
+    var storage: [UInt: Int] {
+        var out: [UInt: Int] = [:]
+        for case .raster(let image) in layers.map(\.content) { out[UInt(bitPattern: ObjectIdentifier(image))] = image.data.count }
+        for mask in layers.compactMap(\.mask) + [selection].compactMap({ $0 }) + savedSelections.map(\.mask) { out[mask.address] = mask.values.count }
         return out
     }
 }
@@ -328,8 +334,8 @@ struct History {
     mutating func go(to i: Int) { if steps.indices.contains(i) { index = i } }
 
     private var bytes: Int {
-        var all: [ObjectIdentifier: Int] = [:]
-        for step in steps { all.merge(step.document.pictures) { a, _ in a } }
+        var all: [UInt: Int] = [:]
+        for step in steps { all.merge(step.document.storage) { a, _ in a } }
         return all.values.reduce(0, +)
     }
 }

@@ -5,6 +5,8 @@ struct PlacesView: View {
     @Environment(AppModel.self) private var app
     @State private var places: Places?
     @State private var problem: String?
+    /// The generation `places` was read for.
+    @State private var read: Int?
     @State private var search = ""
     @State private var opened: Places.Place?
 
@@ -48,7 +50,9 @@ struct PlacesView: View {
         .searchable(text: $search, prompt: "Place or country")
         .navigationDestination(item: $opened) { screen($0) }
         .task(id: app.generation) {
-            do { places = try await app.gateway().places(); problem = nil } catch is CancellationError {} catch { places = nil; problem = words(for: error) }
+            let mine = app.generation
+            guard read != mine else { return }
+            do { places = try await app.gateway().places(); problem = nil; read = mine } catch is CancellationError {} catch { places = nil; problem = words(for: error) }
         }
     }
 

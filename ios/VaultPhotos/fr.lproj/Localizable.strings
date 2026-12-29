@@ -13,7 +13,7 @@
 "Vision service" = "Service Vision";
 "Save and check" = "Enregistrer et vérifier";
 "Your PC" = "Ton PC";
-"Both are reached over Tailscale. The Vision service only listens on the PC itself until you share it on your tailnet: run “tailscale serve --tcp=7717 tcp://localhost:7717” there once." = "Les deux passent par Tailscale. Le service Vision n'écoute que sur le PC tant que tu ne le partages pas sur ton tailnet : lances-y une fois « tailscale serve --tcp=7717 tcp://localhost:7717 ».";
+"Both are reached over Tailscale. The Vision service only listens on the PC itself until you share it on your tailnet: run “tailscale serve --tcp=7717 tcp://localhost:7718” there once. That door takes pictures only and gives no access to the PC's files." = "Les deux passent par Tailscale. Le service Vision n'écoute que sur le PC tant que tu ne le partages pas sur ton tailnet : lances-y une fois « tailscale serve --tcp=7717 tcp://localhost:7718 ». Cette porte n'accepte que des images et ne donne aucun accès aux fichiers du PC.";
 "SFW only" = "SFW seulement";
 "Shows only photos from the PC that its tagger marked safe, and hides the NSFW people galleries. Photos on this iPhone are not tagged and always show." = "Montre seulement les photos du PC marquées sans risque et cache les galeries de personnes NSFW. Les photos de cet iPhone ne sont pas étiquetées et s'affichent toujours.";
 "Display" = "Affichage";
@@ -588,3 +588,19 @@
 "B&W" = "N et B";
 "SFW" = "SFW";
 "NSFW" = "NSFW";
+"Your favourites and albums could not be read. The damaged file was set aside and a new list started." = "Impossible de lire tes favoris et tes albums. Le fichier endommagé a été mis de côté et une nouvelle liste commencée.";
+"Your favourites and albums can't be read yet, so this change was not kept. Unlock the iPhone and try again." = "Tes favoris et tes albums ne sont pas encore lisibles : ce changement n'a pas été conservé. Déverrouille l'iPhone et réessaie.";
+"Your favourites and albums could be read again. Please repeat the last change." = "Tes favoris et tes albums sont de nouveau lisibles. Refais le dernier changement.";
+"Continue your last edit?" = "Reprendre ta dernière retouche?";
+"Continue" = "Reprendre";
+"Delete it" = "La supprimer";
+"Later" = "Plus tard";
+"The app was closed before these changes were saved." = "L'app s'est fermée avant l'enregistrement de ces changements.";
+"Healing" = "Correction";
+"The layer below is an adjustment: use Merge visible instead" = "Le calque du dessous est un réglage : utilise plutôt Fusionner les calques visibles";
+"Show both layers before merging them" = "Affiche les deux calques avant de les fusionner";
+"Groups were opened up" = "Les groupes ont été dissociés";
+"%@ was left out" = "%@ a été laissé de côté";
+"%@: blend mode became normal" = "%@ : le mode de fusion est devenu normal";
+"Blend mode %@ became normal" = "Le mode de fusion %@ est devenu normal";
+"Some of the desktop's effects aren't shown here, such as wave, perspective or liquify. Saving here leaves them out." = "Certains effets de l'app de bureau ne s'affichent pas ici, comme l'onde, la perspective ou la fluidité. Un enregistrement d'ici les laisse de côté.";

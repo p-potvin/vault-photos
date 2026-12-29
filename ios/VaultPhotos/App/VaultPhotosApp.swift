@@ -15,6 +15,7 @@ struct VaultPhotosApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scene
 
     var body: some View {
         @Bindable var app = app
@@ -26,6 +27,16 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .onOpenURL { url in app.open(url) }
         .editorHost(root: true)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in if app.libraryLocked { app.loadLibrary() } }
+        .onChange(of: scene) { if scene == .active && app.libraryLocked { app.loadLibrary() } }
+        .alert("Continue your last edit?", isPresented: Binding(get: { app.recoverable != nil && app.editing == nil && app.problem == nil }, set: { _ in })) {
+            Button("Continue") { app.editing = app.recoverable; app.recoverable = nil }
+            Button("Delete it", role: .destructive) {
+                if case .recovered(let file, _)? = app.recoverable?.source { app.dropRecovery(file) }
+                app.recoverable = nil
+            }
+            Button("Later", role: .cancel) { app.recoverable = nil }
+        } message: { Text("The app was closed before these changes were saved.") }
     }
 }
 

@@ -106,4 +106,39 @@ final class PixelTests: XCTestCase {
         let snapped = EdgeMap(square).snap(Point(24, 30), radius: 8)
         XCTAssertEqual(snapped.x, 20, accuracy: 1.5)
     }
+
+    func testHairFixLeavesTheBackgroundAlone() {
+        let head = Mask.ellipse(width: 400, height: 400, from: Point(100, 60), to: Point(300, 260))
+        XCTAssertTrue(HairFix.flyaways(hair: head, person: head, strength: 1).isEmpty, "a smooth head has no wisps")
+        let strand = Mask.rectangle(width: 400, height: 400, from: Point(295, 150), to: Point(312, 152)), hair = head.combined(with: strand, .add)
+        let mask = HairFix.flyaways(hair: hair, person: hair, strength: 1)
+        XCTAssertGreaterThan(mask.values[151 * 400 + 308], 200)
+        XCTAssertEqual(mask.values[165 * 400 + 306], 0, "beside the head, but no strand")
+        XCTAssertEqual(mask.values[160 * 400 + 92], 0, "the other side of the head")
+    }
+
+    func testMasksMultiply() {
+        let half = Mask(width: 4, height: 1, values: [0, 128, 255, 128]), other = Mask(width: 4, height: 1, values: [255, 128, 255, 0])
+        XCTAssertEqual(half.times(other).values, [0, 64, 255, 0])
+    }
+
+    func testWhiteBehindIsTakenOutAgain() {
+        var see = Bitmap(width: 3, height: 1, color: RGB(1, 0, 0), alpha: 0.5)
+        XCTAssertNotNil(see.transparency)
+        let solid = Bitmap(width: 3, height: 1, color: RGB(1, 0.5, 0.5), alpha: 1)
+        XCTAssertNil(solid.transparency)
+        see = solid.offWhite(see.transparency!)
+        let c = see.color(x: 1, y: 0)
+        XCTAssertEqual(c.alpha, 0.5, accuracy: 0.01)
+        XCTAssertEqual(c.color.x, 1, accuracy: 0.02); XCTAssertEqual(c.color.y, 0, accuracy: 0.02)
+        XCTAssertEqual(solid.offWhite(Mask(width: 3, height: 1)).color(x: 0, y: 0).alpha, 0)
+    }
+
+    func testALargeHealIsQuick() {
+        let ramp = Retouch.fill(Bitmap(width: 1400, height: 900, color: RGB(), alpha: 1), RGB(0.3, 0.3, 0.3), to: RGB(0.8, 0.8, 0.8), a: Point(0, 0), b: Point(1400, 0), through: nil)
+        let spotted = Retouch.apply(.paint(RGB(0, 0, 0)), stroke: Stroke(points: [Point(700, 450)], size: 300, hardness: 1), to: ramp)
+        let start = Date(), healed = Retouch.apply(.heal, stroke: Stroke(points: [Point(700, 450)], size: 340, hardness: 0.9), to: spotted)
+        print("large heal: \(Date().timeIntervalSince(start)) s")
+        for x in [600, 700, 800] { XCTAssertEqual(healed.color(x: x, y: 450).color.x, ramp.color(x: x, y: 450).color.x, accuracy: 0.05) }
+    }
 }
