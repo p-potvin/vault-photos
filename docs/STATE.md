@@ -29,7 +29,9 @@ and People through the vault-raggae gateway and works on local folders when the 
   results no longer land on another photo, and Cancel works. Save with Compare on saved the original. Gradient,
   dodge / burn strength, gamut warning and painting on moved masks work. The installer icon was a file outside git.
 - **Vision must be running** for the AI panel and the iPhone app: runnable "Vision Server" on the PC, port 7717 on
-  127.0.0.1 and, for pictures only, on the tailnet address (vault-commander#49).
+  127.0.0.1 and, for pictures only, on the tailnet address (vault-commander#49). After 10 minutes
+  without work it frees all its graphics memory and stays on the port as an empty process; the next job wakes it and takes
+  a few seconds longer (vault-commander#50).
 - **0.10.0** (Sun 27 Dec): modular Photoshop Express+ editor (`renderer/editor/**`,
   `src/editor/**`) with layered documents, 16 blend modes, WebGL2/CPU filters, selections/retouch/transform tools, AI vision
   bridge (`birefnet-lite` default for `background.remove`, `rmbg-2.0` selectable via `#pe-ai-bg-model`), and multi-format
@@ -97,8 +99,7 @@ and People through the vault-raggae gateway and works on local folders when the 
   recovery copy), exports lost date, place and camera, AI turned see-through areas white, and long lists stopped loading.
   Every pull request that touches `ios` builds and tests the core on Linux (`ios-core-tests.yml`) and checks the syntax
   of the rest; the app build itself has no tests, to keep it short (michael, Mon 28 Dec). michael built it that day.
-  Owed by michael: restart the runnable "Vision Server" (it was started before vault-commander#49 was on the PC), and
-  allow port 7717 in the tailnet's access rules.
+  Owed by michael: allow port 7717 in the tailnet's access rules.
 
 - **vaultwares-themes#31 (michael merges)** holds the vaultnoir this app uses (Geist Mono): the submodule points at a
   commit of its branch, which stays valid after a merge commit. Merge it first.
