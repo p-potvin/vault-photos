@@ -51,7 +51,7 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, 14)
             }
-            .scrollIndicators(.hidden)
+            .sidewaysOnly()
         }
     }
 }

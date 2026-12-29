@@ -342,7 +342,10 @@ struct RetouchPanel: View {
     @Bindable var model: EditorModel
     var body: some View {
         VStack(spacing: 6) {
-            Chips(items: RetouchMode.allCases, chosen: $model.retouchMode) { (LocalizedStringKey($0.rawValue), $0.icon) }
+            HStack(spacing: 0) {
+                ResetButton { model.resetBrush() }.padding(.leading, 14)
+                Chips(items: RetouchMode.allCases, chosen: $model.retouchMode) { (LocalizedStringKey($0.rawValue), $0.icon) }
+            }
             if [.dodge, .burn].contains(model.retouchMode) {
                 Picker("Tones", selection: $model.toneRange) { Text("Shadows").tag(Retouch.Range.shadows); Text("Midtones").tag(Retouch.Range.midtones); Text("Highlights").tag(Retouch.Range.highlights) }.pickerStyle(.segmented).padding(.horizontal, 16)
             } else if model.retouchMode == .clone {
@@ -359,7 +362,8 @@ struct PaintPanel: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 0) {
-                ColorPicker("Colour", selection: $model.color, supportsOpacity: false).labelsHidden().padding(.leading, 14)
+                ResetButton { model.resetBrush() }.padding(.leading, 14)
+                ColorPicker("Colour", selection: $model.color, supportsOpacity: false).labelsHidden().padding(.leading, 8)
                 if [.gradient, .radial].contains(model.paintMode) { ColorPicker("Second colour", selection: $model.secondColor, supportsOpacity: false).labelsHidden().padding(.leading, 8) }
                 Chips(items: PaintMode.allCases, chosen: $model.paintMode) { (LocalizedStringKey($0.rawValue), $0.icon) }
             }
@@ -487,9 +491,9 @@ struct PathPanel: View {
 
 struct AIPanel: View {
     enum Page: String, CaseIterable, Identifiable {
-        case background = "Background", hair = "Hair", skin = "Skin", faces = "Faces", upscale = "Upscale", detail = "Detail", noise = "Noise", blur = "Lens blur", select = "Find"
+        case prompt = "Describe", background = "Background", hair = "Hair", skin = "Skin", faces = "Faces", upscale = "Upscale", detail = "Detail", noise = "Noise", blur = "Lens blur", select = "Find"
         var id: String { rawValue }
-        var icon: String { switch self { case .background: return "person.and.background.dotted"; case .hair: return "comb"; case .skin: return "face.smiling"; case .faces: return "person.crop.square"; case .upscale: return "arrow.up.left.and.arrow.down.right"; case .detail: return "sparkle"; case .noise: return "circle.grid.3x3"; case .blur: return "camera.aperture"; case .select: return "text.magnifyingglass" } }
+        var icon: String { switch self { case .prompt: return "text.bubble"; case .background: return "person.and.background.dotted"; case .hair: return "comb"; case .skin: return "face.smiling"; case .faces: return "person.crop.square"; case .upscale: return "arrow.up.left.and.arrow.down.right"; case .detail: return "sparkle"; case .noise: return "circle.grid.3x3"; case .blur: return "camera.aperture"; case .select: return "text.magnifyingglass" } }
     }
 
     @Bindable var model: EditorModel
@@ -505,14 +509,28 @@ struct AIPanel: View {
     @State private var upscaler = ""
     @State private var strength = 0.6
     @State private var blur = 18.0
+    @State private var words = ""
+
+    private func reset() { hair = 0.5; portrait = VisionClient.Portrait(); faceStrength = 0.8; fidelity = 0.7; strength = 0.6; blur = 18; faceModel = ""; upscaler = "" }
+
+    /// The PC says what it has: without a model for this, the page says so instead of failing at the end.
+    private var canEdit: Bool { models.map { !($0.categories["edit"] ?? []).isEmpty } ?? true }
 
     private func ids(_ words: [String]) -> [String] { (models?.categories ?? [:]).filter { key, _ in words.contains { key.lowercased().contains($0) } }.flatMap { $0.value.map(\.id) }.sorted() }
 
     var body: some View {
         VStack(spacing: 8) {
-            Chips(items: Page.allCases, chosen: $page) { (LocalizedStringKey($0.rawValue), $0.icon) }
+            HStack(spacing: 0) {
+                ResetButton { reset() }.padding(.leading, 14)
+                Chips(items: Page.allCases, chosen: $page) { (LocalizedStringKey($0.rawValue), $0.icon) }
+            }
             VStack(spacing: 6) {
                 switch page {
+                case .prompt:
+                    TextField("What should change?", text: $words, axis: .vertical).lineLimit(1...2).textFieldStyle(.roundedBorder).font(.subheadline).submitLabel(.done)
+                    Text(!canEdit ? "The PC has no model for this yet" : model.document.selection == nil ? "Changes the whole picture. Select a part first to change only that." : "Changes only what is selected").font(.caption).foregroundStyle(.secondary)
+                    go("Change it") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil); model.editWithWords(words) }
+                        .disabled(!canEdit || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 case .background:
                     Toggle("Fine edges for hair and fur", isOn: $fineEdges).font(.footnote)
                     go("Remove background") { model.removeBackground(refine: fineEdges) }

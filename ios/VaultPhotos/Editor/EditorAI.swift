@@ -298,6 +298,16 @@ extension EditorModel {
         }
     }
 
+    /// Changes what the words ask for. The model works on about a megapixel, so the result is softer than a large picture.
+    func editWithWords(_ words: String) {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        run("Changing the picture") { [self] in
+            let sent = try await upload(side: Self.findSide)
+            try await addResult(try await app.vision().edit(sent.data, words: words), of: sent, words.count > 30 ? String(words.prefix(29)) + "…" : words, mask: nil)
+        }
+    }
+
     func retouchPortrait(_ settings: VisionClient.Portrait) {
         transform("Retouching", String(localized: "Portrait retouch"), { try await $0.portrait($1, settings) })
     }

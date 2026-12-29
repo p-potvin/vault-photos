@@ -14,6 +14,22 @@ final class AppModel {
         var squareTiles = true
         var source = PhotoRef.Source.pc
         var slideSeconds = 4.0
+        var autosave = true
+
+        init() {}
+
+        /// Settings kept by an older version lack the newer ones: those start at their default, and the rest stays.
+        init(from decoder: Decoder) throws {
+            let kept = try decoder.container(keyedBy: CodingKeys.self), n = Settings()
+            gateway = try kept.decodeIfPresent(String.self, forKey: .gateway) ?? n.gateway
+            vision = try kept.decodeIfPresent(String.self, forKey: .vision) ?? n.vision
+            safeOnly = try kept.decodeIfPresent(Bool.self, forKey: .safeOnly) ?? n.safeOnly
+            columns = try kept.decodeIfPresent(Int.self, forKey: .columns) ?? n.columns
+            squareTiles = try kept.decodeIfPresent(Bool.self, forKey: .squareTiles) ?? n.squareTiles
+            source = try kept.decodeIfPresent(PhotoRef.Source.self, forKey: .source) ?? n.source
+            slideSeconds = try kept.decodeIfPresent(Double.self, forKey: .slideSeconds) ?? n.slideSeconds
+            autosave = try kept.decodeIfPresent(Bool.self, forKey: .autosave) ?? n.autosave
+        }
     }
 
     /// What the editor is asked to open.

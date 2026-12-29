@@ -70,6 +70,9 @@ struct CanvasView: UIViewRepresentable {
             return two(a) && two(b)
         }
 
+        /// A finger on a message is not meant for the picture under it.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !model.noticeArea.contains(touch.location(in: view)) }
+
         // MARK: Fingers
 
         @objc private func draw(_ g: UIPanGestureRecognizer) {

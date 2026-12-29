@@ -56,8 +56,14 @@ struct ViewerView: View {
         .sheet(item: $similar, onDismiss: { app.hosts.removeLast() }) { SimilarSheet(photo: $0).editorHost() }
         .sheet(item: $sharing) { ShareSheet(files: $0) }
         .editorHost()
-        .onChange(of: feed.photos.isEmpty) { if feed.photos.isEmpty { dismiss() } }
+        .onChange(of: nothingLeft) { if nothingLeft { dismiss() } }
+        // A swipe that closes this screen would take the editor above it along
+        .interactiveDismissDisabled(app.editing != nil)
     }
+
+    /// The last photo was hidden or deleted. A list that is only being read again is empty for a moment too, and closing
+    /// this screen then would close an editor above it.
+    private var nothingLeft: Bool { feed.photos.isEmpty && feed.state != .loading && app.editing == nil }
 
     private var topBar: some View {
         GlassEffectContainer {
@@ -80,7 +86,7 @@ struct ViewerView: View {
                         if photo.isLive && photo.source == .phone { Button("Play Live Photo", systemImage: "livephoto.play") { moving = photo.key } }
                         if photo.source == .pc { Button("Save to this iPhone", systemImage: "square.and.arrow.down") { save(photo) } }
                         Divider()
-                        PhotoMenu(photos: [photo], context: .plain, feed: feed)
+                        PhotoMenu(app: app, photos: [photo], context: .plain, feed: feed)
                     }
                 }
             }
@@ -96,13 +102,13 @@ struct ViewerView: View {
                 HStack {
                     Button { if let photo { share(photo) } } label: { if preparing { ProgressView() } else { Image(systemName: "square.and.arrow.up") } }.accessibilityLabel("Share")
                     Spacer()
-                    HStack(spacing: 26) {
+                    HStack(spacing: 2) {
                         let favorite = photo.map(app.personal.isFavorite) ?? false
-                        Button { if let photo { app.personal.setFavorite([photo], !favorite) } } label: { Image(systemName: favorite ? "heart.fill" : "heart") }.accessibilityLabel(favorite ? "Remove from Favourites" : "Add to Favourites")
-                        Button { info = photo } label: { Image(systemName: "info.circle") }.accessibilityLabel("Info")
-                        Button { if let photo { app.editing = AppModel.EditRequest(source: .photo(photo)) } } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Edit")
+                        Button { if let photo { app.personal.setFavorite([photo], !favorite) } } label: { Image(systemName: favorite ? "heart.fill" : "heart").barButton() }.accessibilityLabel(favorite ? "Remove from Favourites" : "Add to Favourites")
+                        Button { info = photo } label: { Image(systemName: "info.circle").barButton() }.accessibilityLabel("Info")
+                        Button { if let photo { app.editing = AppModel.EditRequest(source: .photo(photo)) } } label: { Image(systemName: "slider.horizontal.3").barButton() }.accessibilityLabel("Edit")
                     }
-                    .font(.title3).buttonStyle(.plain).padding(.horizontal, 22).frame(height: 50).glassEffect(.regular.interactive(), in: .capsule)
+                    .font(.title3).buttonStyle(.plain).padding(.horizontal, 8).frame(height: 50).glassEffect(.regular, in: .capsule)
                     Spacer()
                     Button { liveText.toggle() } label: { Image(systemName: liveText ? "text.viewfinder" : "text.magnifyingglass") }.tint(liveText ? Color("AccentColor") : nil).accessibilityLabel("Select text")
                 }
@@ -111,6 +117,8 @@ struct ViewerView: View {
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 4)
+        // A tap beside a button must not reach the photo, which would hide the bars
+        .contentShape(Rectangle()).onTapGesture {}
     }
 
     private var strip: some View {
@@ -125,7 +133,7 @@ struct ViewerView: View {
                     }
                 }
             }
-            .frame(height: 44).scrollIndicators(.hidden)
+            .frame(height: 44).sidewaysOnly()
             .onChange(of: current, initial: true) { withAnimation { reader.scrollTo(current, anchor: .center) } }
         }
     }
@@ -212,12 +220,13 @@ private struct ZoomView: UIViewRepresentable {
 
         @MainActor func showText(_ on: Bool, _ image: UIImage) {
             text.preferredInteractionTypes = on ? .textSelection : []
+            text.selectableItemsHighlighted = on
             guard on, analyzed !== image, ImageAnalyzer.isSupported else { return }
             analyzed = image
             analysis?.cancel()
             analysis = Task { [text] in
                 let found = try? await ImageAnalyzer().analyze(image, configuration: ImageAnalyzer.Configuration([.text]))
-                if !Task.isCancelled { text.analysis = found; text.preferredInteractionTypes = .textSelection }
+                if !Task.isCancelled { text.analysis = found; text.preferredInteractionTypes = .textSelection; text.selectableItemsHighlighted = true }
             }
         }
     }

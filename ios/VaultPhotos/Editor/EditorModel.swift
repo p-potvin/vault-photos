@@ -161,12 +161,22 @@ final class EditorModel {
 
     struct Work: Identifiable { let id = UUID(); var title: LocalizedStringKey; var task: Task<Void, Never>? }
     private(set) var work: Work?
-    var message: String?
+    /// Leaves by itself after a while; nothing is lost by missing it.
+    var message: String? { didSet { fadeMessage() } }
+    @ObservationIgnored private var fading: Task<Void, Never>?
+    /// Where the messages lie over the picture: a finger there is not meant for the picture.
+    @ObservationIgnored var noticeArea = CGRect.zero
     var editingText: String?
     var adjusting = false
     @ObservationIgnored var session: (picture: EditorDocument, id: String, scale: Double)?
     @ObservationIgnored private var edges: (picture: EditorDocument, map: EdgeMap, scale: Double)?
     @ObservationIgnored private var queue: Task<Void, Never>?
+    /// The project being written, and the wait before the next time it is by itself.
+    private(set) var writing: Task<Void, Error>?
+    @ObservationIgnored private var saveWait: Task<Void, Never>?
+    /// The last time a save is worth a word: one that was asked for, or the first by itself.
+    private(set) var savedNote: String?
+    @ObservationIgnored private var noteFade: Task<Void, Never>?
     /// Changes still being made, the last one at the end.
     private var pending: [(id: UUID, task: Task<Void, Never>)] = []
     /// A colour being picked, which becomes one step once it rests.
@@ -196,6 +206,7 @@ final class EditorModel {
         // Dropped old steps move every index, so a saved mark can no longer be trusted
         if history.steps.count <= trimmedBefore && history.index < trimmedBefore, savedAt != nil { savedAt = nil }
         renderer.trim(to: document)
+        saveSoon()
     }
 
     var canUndo: Bool { work == nil && (history.canUndo || !pending.isEmpty || settling != nil) }
@@ -223,6 +234,7 @@ final class EditorModel {
         history.go(to: i)
         document = history.current
         resetCrop()
+        saveSoon()
     }
 
     private func restore() {
@@ -290,6 +302,7 @@ final class EditorModel {
     func run(_ title: LocalizedStringKey, _ body: @escaping @MainActor () async throws -> Void) {
         guard work == nil else { return }
         flush()
+        message = nil
         let before = queue
         let task = Task { [weak self] in
             await before?.value
@@ -306,12 +319,15 @@ final class EditorModel {
         closed = true
         stop()
         settling?.cancel()
+        saveWait?.cancel()
         pending.forEach { $0.task.cancel() }
         app.dropRecovery(recovery)
     }
 
     /// Changes that are instant: names, order, opacity, a finished slider.
     func change(_ name: String, _ body: (inout EditorDocument) -> Void) { body(&document); commit(name) }
+
+    func resetBrush() { brushSize = 40; brushHardness = 0.6; brushOpacity = 1; tolerance = 32 }
 
     // MARK: The adjustment in hand
 
@@ -935,19 +951,78 @@ final class EditorModel {
                 return try Vpdoc.read(data, codec: codec)
             }.value
             let model = EditorModel(app: app, document: document)
-            if url.pathExtension.lowercased() == "vpdoc" { model.projectURL = url }
+            // What this app can't show would be lost from the file by saving over it: such a project is saved as a copy
+            if url.pathExtension.lowercased() == "vpdoc" && warnings.isEmpty { model.projectURL = url }
             if !warnings.isEmpty { model.message = warnings.map(words(for:)).joined(separator: "\n") }
             return model
         }
     }
 
-    func saveProject() async throws {
+    /// Writes the project. One at a time: two at once would make two files of a new one.
+    func saveProject(asked: Bool = true) async throws {
+        saveWait?.cancel()
+        while let other = writing { _ = await other.result; if writing == other { writing = nil } }
+        guard dirty || projectURL == nil else { return }
+        let first = projectURL == nil, task = Task { try await write(asked ? .userInitiated : .utility) }
+        writing = task
+        defer { if writing == task { writing = nil } }
+        try await task.value
+        if first { note(String(localized: "Saved in Collections > Projects")) } else if asked { note(String(localized: "Saved")) }
+    }
+
+    private func write(_ priority: TaskPriority) async throws {
         await settled()
-        let codec = renderer.codec, url = projectURL ?? AppModel.freeURL(document.name, "vpdoc"), document = document, step = history.index
-        try await Task.detached(priority: .userInitiated) { try Vpdoc.write(document, codec: codec).write(to: url, options: AppModel.fileOptions) }.value
+        let codec = renderer.codec, url = projectURL ?? AppModel.freeURL(document.name, "vpdoc"), document = document, step = history.steps[history.index].id
+        try await Task.detached(priority: priority) { try Vpdoc.write(document, codec: codec).write(to: url, options: AppModel.fileOptions) }.value
         projectURL = url
-        if history.index == step { savedAt = step }
+        // By name, not by number: a step may have been undone and another put in its place meanwhile
+        savedAt = history.steps.firstIndex { $0.id == step }
         app.dropRecovery(recovery)
+    }
+
+    private func note(_ text: String) {
+        savedNote = text
+        noteFade?.cancel()
+        noteFade = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled { self?.savedNote = nil }
+        }
+    }
+
+    private func fadeMessage() {
+        fading?.cancel()
+        guard let message else { return }
+        // Longer ones stay longer
+        let time = Duration.seconds(min(14, 5 + Double(message.count) / 20))
+        fading = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { self?.message = nil }
+        }
+    }
+
+    /// Some seconds after the last change the project is saved. With that switched off, or when it can't be, the change is
+    /// still kept apart, so that nothing that ends the app takes the work along.
+    private func saveSoon() {
+        saveWait?.cancel()
+        guard !closed else { return }
+        saveWait = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            // From here on a new change starts a new wait instead of stopping this
+            guard let self, !Task.isCancelled, dirty, !closed else { return }
+            await keep()
+        }
+    }
+
+    /// Saves without being asked, the way the settings want it.
+    func keep() async {
+        guard dirty, !closed else { return }
+        do {
+            guard app.settings.autosave else { return try await saveRecovery() }
+            do { try await saveProject(asked: false) } catch {
+                try? await saveRecovery()
+                throw error
+            }
+        } catch { message = words(for: error) }
     }
 
     /// A copy beside the project, in case the system ends the app while it is in the background. The project itself is

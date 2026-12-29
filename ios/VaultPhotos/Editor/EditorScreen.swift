@@ -37,7 +37,6 @@ struct EditorView: View {
     @Bindable var model: EditorModel
     @State private var panel: Panel?
     @State private var leaving = false
-    @State private var saving = false
     @State private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
@@ -47,7 +46,11 @@ struct EditorView: View {
             topBar
             CanvasView(model: model, version: model.canvasVersion, viewport: model.viewport, showMask: model.showMask, cropAngle: model.cropAngle, coarse: model.adjusting, cropping: model.tool == .crop)
                 .overlay { CanvasOverlay(model: model) }
-                .overlay(alignment: .top) { notices.padding(.top, 10) }
+                .overlay(alignment: .top) {
+                    notices.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("picture")) } action: { model.noticeArea = $0 }
+                        .padding(.top, 10)
+                }
+                .coordinateSpace(.named("picture"))
                 .clipped()
             ToolPanel(model: model, panel: $panel)
                 .disabled(model.work != nil)
@@ -76,28 +79,37 @@ struct EditorView: View {
                 do { if let data = try await item.loadTransferable(type: Data.self) { model.addImage(data) } } catch { model.message = words(for: error) }
             }
         }
-        .confirmationDialog("Keep your changes?", isPresented: $leaving, titleVisibility: .visible) {
+        .alert("Are you sure?", isPresented: $leaving) {
             Button("Save project") { save { close() } }
-            Button("Discard changes", role: .destructive) { close() }
-            Button("Keep editing", role: .cancel) {}
-        }
-        // The system may end the app in the background: a copy of unsaved work is kept first, apart from the project
-        .onChange(of: scene) { if scene == .background && model.dirty && !saving { saveInBackground() } }
+            Button("Discard Changes", role: .destructive) { close() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Your last changes are not saved.") }
+        // The system may end the app in the background: unsaved work is saved first, or kept apart from the project
+        .onChange(of: scene) { if scene == .background && model.dirty { saveInBackground() } }
+        // Should anything but the Close button take this screen away, the work is still kept
+        .onDisappear { if model.dirty { saveInBackground() } }
         .interactiveDismissDisabled()
+        // The tools are at the bottom edge, where a swipe would leave the app: the first one there only shows the bar
+        .defersSystemGestures(on: .bottom)
     }
 
     private struct Named: Identifiable { let id: String }
 
     private var topBar: some View {
         GlassEffectContainer {
-            HStack(spacing: 10) {
-                Button("Close", systemImage: "xmark") { if model.dirty { leaving = true } else { close() } }
-                Spacer()
+            HStack(spacing: 8) {
+                Button("Close", systemImage: "xmark") { leave() }
+                Button { save {} } label: {
+                    Label("Save project", systemImage: model.dirty ? "tray.and.arrow.down" : "checkmark")
+                        .opacity(model.writing == nil ? 1 : 0).overlay { if model.writing != nil { ProgressView().controlSize(.small) } }
+                }
+                .disabled(!model.dirty || model.writing != nil)
+                .accessibilityValue(model.writing != nil ? Text("Saving") : model.dirty ? Text("Not saved") : Text("Saved"))
+                Spacer(minLength: 0)
                 Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
                 Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
                 Button("Layers", systemImage: "square.3.layers.3d") { panel = .layers }
                 Menu("More", systemImage: "ellipsis") {
-                    Button("Save project", systemImage: "tray.and.arrow.down") { save {} }.disabled(saving)
                     Button("History", systemImage: "clock.arrow.circlepath") { panel = .history }
                     Divider()
                     Button("Place an image", systemImage: "photo.badge.plus") { picking = true }
@@ -113,26 +125,32 @@ struct EditorView: View {
 
     @ViewBuilder private var notices: some View {
         VStack(spacing: 8) {
+            if let saved = model.savedNote {
+                Label { Text(verbatim: saved) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    .font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(height: 40).glassEffect(.regular, in: .capsule)
+            }
             if let work = model.work {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text(work.title).font(.subheadline.weight(.medium))
-                    Button("Stop") { model.stop() }.font(.subheadline.weight(.semibold))
+                    Button { model.stop() } label: { Text("Stop").font(.subheadline.weight(.semibold)).padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle()) }
                 }
-                .padding(.horizontal, 16).frame(height: 44).glassEffect(.regular.interactive(), in: .capsule)
+                .padding(.leading, 16).padding(.trailing, 6).frame(height: 44).glassEffect(.regular, in: .capsule)
             }
             if let message = model.message {
                 Button { model.message = nil } label: {
-                    HStack(alignment: .top) { Text(verbatim: message).font(.footnote).multilineTextAlignment(.leading); Image(systemName: "xmark").font(.caption2) }
-                        .padding(12).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+                    HStack(alignment: .top, spacing: 12) { Text(verbatim: message).font(.footnote).multilineTextAlignment(.leading); Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
+                        .padding(14).glassEffect(.regular, in: .rect(cornerRadius: 16)).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).padding(.horizontal, 20).accessibilityHint("Closes this message")
             }
             if model.reduced {
-                Button { model.reduced = false } label: { Text("Opened at 24 megapixels: the original is larger than the iPhone can edit").font(.caption).padding(10).glassEffect(.regular.interactive(), in: .capsule) }.buttonStyle(.plain)
+                Button { model.reduced = false } label: { Text("Opened at 24 megapixels: the original is larger than the iPhone can edit").font(.caption).padding(12).glassEffect(.regular, in: .capsule).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
         }
         .animation(.snappy, value: model.message)
+        .animation(.snappy, value: model.savedNote)
+        .sensoryFeedback(.success, trigger: model.savedNote) { $1 != nil }
     }
 
     private var toolBar: some View {
@@ -154,7 +172,7 @@ struct EditorView: View {
             }
             .padding(.horizontal, 10)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysOnly()
         .glassEffect(.regular, in: .capsule)
         .padding(.horizontal, 10).padding(.vertical, 4)
         .disabled(model.work != nil)
@@ -162,18 +180,30 @@ struct EditorView: View {
 
     private func close() { model.close(); dismiss() }
 
-    private func save(_ then: @escaping () -> Void) {
-        saving = true
+    /// Closes without a question when nothing would be lost: what isn't saved yet is saved first, if it is to be by itself.
+    private func leave() {
+        guard model.dirty else { return close() }
+        guard model.app.settings.autosave else { return leaving = true }
         Task {
-            defer { saving = false }
+            do {
+                // Something may still be changed while it is written
+                while model.dirty { try await model.saveProject(asked: false) }
+                close()
+            } catch { model.message = words(for: error); leaving = true }
+        }
+    }
+
+    private func save(_ then: @escaping () -> Void) {
+        Task {
             do { try await model.saveProject(); then() } catch { model.message = words(for: error) }
         }
     }
 
     private func saveInBackground() {
+        endBackgroundTask()
         backgroundTask = UIApplication.shared.beginBackgroundTask { endBackgroundTask() }
         Task {
-            do { try await model.saveRecovery() } catch { model.message = words(for: error) }
+            await model.keep()
             endBackgroundTask()
         }
     }
@@ -227,14 +257,47 @@ struct Chips<Item: Identifiable & Equatable>: View {
             }
             .padding(.horizontal, 14)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysOnly()
     }
+}
+
+/// Puts sliders back: this page's, or every page's. Undo takes it back.
+struct ResetMenu: View {
+    @Bindable var model: EditorModel
+    let page: AdjustParams.Part
+    let all: [AdjustParams.Part]
+
+    var body: some View {
+        Menu("Reset", systemImage: "arrow.counterclockwise") {
+            if all.count > 1 {
+                Button("Reset this page") { reset([page]) }
+                Button("Reset every page", role: .destructive) { reset(all) }
+            } else { Button("Reset", role: .destructive) { reset(all) } }
+        }
+        .labelStyle(.iconOnly).font(.footnote).buttonStyle(.bordered).buttonBorderShape(.circle)
+        .disabled(model.params == clean(all))
+    }
+
+    private func clean(_ parts: [AdjustParams.Part]) -> AdjustParams { var p = model.params; p.reset(parts); return p }
+
+    private func reset(_ parts: [AdjustParams.Part]) {
+        guard model.params != clean(parts) else { return }
+        model.params = clean(parts)
+        model.adjusting = false
+        model.commit(String(localized: "Reset"))
+    }
+}
+
+/// Puts the values of a tool back.
+struct ResetButton: View {
+    let action: () -> Void
+    var body: some View { Button("Reset", systemImage: "arrow.counterclockwise", action: action).labelStyle(.iconOnly).font(.footnote).buttonStyle(.bordered).buttonBorderShape(.circle) }
 }
 
 /// Buttons that act at once, side by side.
 struct ActionRow<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
-        ScrollView(.horizontal) { HStack(spacing: 8) { content() }.buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote).controlSize(.regular).padding(.horizontal, 14) }.scrollIndicators(.hidden)
+        ScrollView(.horizontal) { HStack(spacing: 8) { content() }.buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote).controlSize(.regular).padding(.horizontal, 14) }.sidewaysOnly()
     }
 }

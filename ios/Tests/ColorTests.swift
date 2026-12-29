@@ -27,6 +27,25 @@ final class ColorTests: XCTestCase {
         }
     }
 
+    func testEveryPagePutsItsSlidersBack() throws {
+        // Every field that can be stored, moved off its default
+        var json = AdjustParams().json
+        for (key, value) in json { if value is String { json[key] = "x" } else if let number = value as? NSNumber { json[key] = number.doubleValue + 0.25 } }
+        var p = AdjustParams(json: json)
+        p.levels.inBlack = 0.1; p.curves = Curves(); p.hslBands = ["red": Band(h: 1, s: 0, l: 0)]; p.colorBalance = ColorBalance(); p.splitToning = SplitToning()
+        p.duotone = Duotone(); p.channelMixer = ChannelMixer(); p.bwMixer = BWMixer(); p.frame = FrameSpec()
+        XCTAssertEqual(p.exposure, 0.25); XCTAssertEqual(p.blurMode, "x")
+
+        var light = p
+        light.reset([.light])
+        XCTAssertEqual(light.exposure, 0); XCTAssertEqual(light.contrast, 1); XCTAssertEqual(light.hdrToneMap, "none")
+        XCTAssertEqual(light.warmth, p.warmth, "another page changed too")
+
+        // All the pages together leave nothing behind: a new slider that no page puts back fails here
+        p.reset(AdjustParams.Part.allCases)
+        XCTAssertEqual(p, .neutral)
+    }
+
     func testNeutralChangesNothing() {
         XCTAssertFalse(AdjustParams.neutral.hasColorWork)
         let c = RGB(0.2, 0.5, 0.8), out = ColorTransform(.neutral).apply(c)

@@ -323,6 +323,37 @@ struct AdjustParams: Codable, Hashable {
 
     init() {}
 
+    /// What one page of sliders works on. Each can be put back on its own.
+    enum Part: CaseIterable { case light, color, curves, levels, mix, balance, split, mixer, mono, detail, looks, blur, warp, style, frame }
+
+    mutating func reset(_ parts: [Part]) {
+        let n = AdjustParams.neutral
+        func back<T>(_ keys: WritableKeyPath<AdjustParams, T>..., in p: inout AdjustParams) { for key in keys { p[keyPath: key] = n[keyPath: key] } }
+        for part in parts {
+            switch part {
+            case .light:
+                back(\.exposure, \.brightness, \.contrast, \.highlights, \.shadows, \.whites, \.blacks, \.gamma, \.luminosity, \.hdrLook, \.sdrRolloff, in: &self)
+                hdrToneMap = n.hdrToneMap
+            case .color: back(\.warmth, \.tint, \.saturate, \.vibrance, \.hue, \.sepia, \.grayscale, \.invert, in: &self)
+            case .curves: curves = n.curves
+            case .levels: levels = n.levels
+            case .mix: hslBands = n.hslBands
+            case .balance: colorBalance = n.colorBalance
+            case .split: splitToning = n.splitToning; duotone = n.duotone
+            case .mixer: channelMixer = n.channelMixer
+            case .mono: bwMixer = n.bwMixer
+            case .detail: back(\.sharpen, \.lumaSharpen, \.clarity, \.texture, \.dehaze, \.highPass, \.denoiseLuma, \.denoiseColor, in: &self)
+            case .looks: preset = n.preset; presetIntensity = n.presetIntensity; lut = n.lut; lutIntensity = n.lutIntensity
+            case .blur: back(\.blur, \.blurAngle, \.blurFocus, in: &self); blurMode = n.blurMode
+            case .warp: back(\.lensDistortion, \.pinch, \.swirl, in: &self)
+            case .style:
+                back(\.vignette, \.grain, \.chromaticAberration, \.pixelate, \.halftone, \.emboss, \.posterize, \.threshold, in: &self)
+                edgeDetect = n.edgeDetect
+            case .frame: frame = n.frame
+            }
+        }
+    }
+
     private static func decode(_ object: [String: Any]) -> AdjustParams? {
         guard JSONSerialization.isValidJSONObject(object), let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
         return try? JSONDecoder().decode(AdjustParams.self, from: data)
