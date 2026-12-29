@@ -172,7 +172,7 @@ struct PeriodScreen: View {
             .task(id: app.generation) {
                 var part = filter
                 if let range = PhotoDate.range(of: period) { part.from = max(range.from, filter.from ?? ""); part.to = min(range.to, filter.to ?? "9999") }
-                await feed.open([AnyHashable(app.generation), part, app.libraryStamp(source)], app.libraryFeed(source, part))
+                await feed.open([AnyHashable(app.generation), AnyHashable(part), app.libraryStamp(source)], app.libraryFeed(source, part))
             }
     }
 }

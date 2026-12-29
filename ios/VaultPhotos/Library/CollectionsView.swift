@@ -113,7 +113,7 @@ struct KeptScreen: View {
         PhotoGrid(feed: feed, context: context)
             .navigationTitle(title)
             .toolbarTitleDisplayMode(.inline)
-            .task(id: app.generation) { await feed.open([AnyHashable(app.generation), photos], app.keptFeed(photos)) }
+            .task(id: app.generation) { await feed.open([AnyHashable(app.generation), AnyHashable(photos)], app.keptFeed(photos)) }
     }
 }
 
@@ -142,7 +142,7 @@ struct AlbumScreen: View {
             }
             .task(id: app.generation) {
                 let photos = album?.photos ?? []
-                await feed.open([AnyHashable(app.generation), photos], app.keptFeed(photos))
+                await feed.open([AnyHashable(app.generation), AnyHashable(photos)], app.keptFeed(photos))
             }
             .alert("Rename album", isPresented: $renaming) {
                 TextField("Name", text: $name)

@@ -82,7 +82,7 @@ final class ColorTests: XCTestCase {
         for look in Look.all where look.id != "none" {
             var plain = AdjustParams()
             plain.preset = look.id
-            XCTAssertNotEqual(plain.resolved.colorOnly.apply(RGB(0.6, 0.35, 0.2)), RGB(0.6, 0.35, 0.2), look.id)
+            XCTAssertNotEqual(ColorTransform(plain.resolved.colorOnly).apply(RGB(0.6, 0.35, 0.2)), RGB(0.6, 0.35, 0.2), look.id)
         }
     }
 
