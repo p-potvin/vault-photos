@@ -96,8 +96,9 @@ and People through the vault-raggae gateway and works on local folders when the 
   locked iPhone could wipe favourites and albums, going to the background overwrote the project (it now keeps a separate
   recovery copy), exports lost date, place and camera, AI turned see-through areas white, and long lists stopped loading.
   Every pull request that touches `ios` builds and tests the core on Linux (`ios-core-tests.yml`) and checks the syntax
-  of the rest. michael built it after the merge (Mon 28 Dec). Owed by michael: merge vault-commander#49, restart the
-  Conductor, start the runnable "Vision Server", and allow port 7717 in the tailnet's access rules.
+  of the rest; the app build itself has no tests, to keep it short (michael, Mon 28 Dec). michael built it that day.
+  Owed by michael: restart the runnable "Vision Server" (it was started before vault-commander#49 was on the PC), and
+  allow port 7717 in the tailnet's access rules.
 
 - **vaultwares-themes#31 (michael merges)** holds the vaultnoir this app uses (Geist Mono): the submodule points at a
   commit of its branch, which stays valid after a merge commit. Merge it first.
