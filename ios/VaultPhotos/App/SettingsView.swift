@@ -24,7 +24,7 @@ struct SettingsView: View {
                     Button("Save and check") { save() }
                         .disabled(gatewayCheck == .checking || visionCheck == .checking)
                 } header: { Text("Your PC") } footer: {
-                    Text("Both are reached over Tailscale. The Vision service only listens on the PC itself until you share it on your tailnet: run “tailscale serve --tcp=7717 tcp://localhost:7718” there once. That door takes pictures only and gives no access to the PC's files.")
+                    Text("Both are reached over Tailscale, on ports 8750 and 7717: your tailnet's access rules must allow them. The Vision service only takes pictures from other devices and gives no access to the PC's files.")
                 }
                 Section {
                     Toggle("SFW only", isOn: $app.settings.safeOnly)

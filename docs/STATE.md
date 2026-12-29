@@ -28,8 +28,8 @@ and People through the vault-raggae gateway and works on local folders when the 
   fell back to ImageMagick; that stand-in is now used only when the service is offline, and the editor says so. AI
   results no longer land on another photo, and Cancel works. Save with Compare on saved the original. Gradient,
   dodge / burn strength, gamut warning and painting on moved masks work. The installer icon was a file outside git.
-- **Vision must be running** for the AI panel (vault-commander's conductor, `vision` on 7717). It was not running on
-  the PC on Mon 28 Dec. All its operations were checked live from the editor that day.
+- **Vision must be running** for the AI panel and the iPhone app: runnable "Vision Server" on the PC, port 7717 on
+  127.0.0.1 and, for pictures only, on the tailnet address (vault-commander#49).
 - **0.10.0** (Sun 27 Dec): modular Photoshop Express+ editor (`renderer/editor/**`,
   `src/editor/**`) with layered documents, 16 blend modes, WebGL2/CPU filters, selections/retouch/transform tools, AI vision
   bridge (`birefnet-lite` default for `background.remove`, `rmbg-2.0` selectable via `#pe-ai-bg-model`), and multi-format
@@ -96,10 +96,8 @@ and People through the vault-raggae gateway and works on local folders when the 
   locked iPhone could wipe favourites and albums, going to the background overwrote the project (it now keeps a separate
   recovery copy), exports lost date, place and camera, AI turned see-through areas white, and long lists stopped loading.
   Every pull request that touches `ios` builds and tests the core on Linux (`ios-core-tests.yml`) and checks the syntax
-  of the rest. **Not checked: an Xcode build, the app on a phone.** Expect some compile errors in the first build's log.
-  Owed by michael: the first build (Actions tab, after the merge); merge vault-commander#48 (Vision's door for other
-  devices) and vault-raggae#301 (requests about one person no longer replace each other), restart both services, then
-  run `tailscale serve --tcp=7717 tcp://localhost:7718` on the PC.
+  of the rest. michael built it after the merge (Mon 28 Dec). Owed by michael: merge vault-commander#49, restart the
+  Conductor, start the runnable "Vision Server", and allow port 7717 in the tailnet's access rules.
 
 - **vaultwares-themes#31 (michael merges)** holds the vaultnoir this app uses (Geist Mono): the submodule points at a
   commit of its branch, which stays valid after a merge commit. Merge it first.

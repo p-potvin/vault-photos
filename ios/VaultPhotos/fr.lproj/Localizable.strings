@@ -13,7 +13,7 @@
 "Vision service" = "Service Vision";
 "Save and check" = "Enregistrer et vérifier";
 "Your PC" = "Ton PC";
-"Both are reached over Tailscale. The Vision service only listens on the PC itself until you share it on your tailnet: run “tailscale serve --tcp=7717 tcp://localhost:7718” there once. That door takes pictures only and gives no access to the PC's files." = "Les deux passent par Tailscale. Le service Vision n'écoute que sur le PC tant que tu ne le partages pas sur ton tailnet : lances-y une fois « tailscale serve --tcp=7717 tcp://localhost:7718 ». Cette porte n'accepte que des images et ne donne aucun accès aux fichiers du PC.";
+"Both are reached over Tailscale, on ports 8750 and 7717: your tailnet's access rules must allow them. The Vision service only takes pictures from other devices and gives no access to the PC's files." = "Les deux passent par Tailscale, sur les ports 8750 et 7717 : les règles d'accès de ton tailnet doivent les autoriser. Le service Vision n'accepte que des images des autres appareils et ne donne aucun accès aux fichiers du PC.";
 "SFW only" = "SFW seulement";
 "Shows only photos from the PC that its tagger marked safe, and hides the NSFW people galleries. Photos on this iPhone are not tagged and always show." = "Montre seulement les photos du PC marquées sans risque et cache les galeries de personnes NSFW. Les photos de cet iPhone ne sont pas étiquetées et s'affichent toujours.";
 "Display" = "Affichage";
