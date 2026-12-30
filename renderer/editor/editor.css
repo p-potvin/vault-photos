@@ -209,8 +209,7 @@
 }
 
 .pe-control-row select,
-.pe-control-row input[type="number"],
-.pe-control-row input[type="text"] {
+.pe-control-row input[type="number"] {
   min-height: 24px;
   width: 118px;
   padding: 0 6px;
@@ -389,6 +388,12 @@
   border-bottom: 1px solid var(--vwnr-line);
 }
 
+.pe-layer-toolbar .pe-chip-btn {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
 .pe-layer-props {
   display: flex;
   align-items: center;
@@ -416,7 +421,7 @@
 }
 
 .editor-layers {
-  max-height: 240px;
+  max-height: 45vh;
   overflow-y: auto;
 }
 
@@ -461,6 +466,82 @@
   background: var(--vwnr-surface);
   color: var(--vwnr-text);
   font: 600 10px var(--vwnr-font-mono);
+}
+
+.pe-layer-mask-badge.is-off {
+  text-decoration: line-through;
+}
+
+.pe-layer-fold {
+  flex: none;
+  width: 14px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pe-layer-fold::before {
+  content: '';
+  display: block;
+  width: 5px;
+  height: 5px;
+  margin: auto;
+  border-right: 1.5px solid var(--vwnr-muted);
+  border-bottom: 1.5px solid var(--vwnr-muted);
+  transform: rotate(-45deg);
+}
+
+.pe-layer-fold[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.editor-layer__sign {
+  flex: none;
+  display: flex;
+  color: var(--vwnr-muted);
+}
+
+.editor-layer__rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--vwnr-accent);
+  border-radius: var(--vwnr-radius-xs);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font: 13px var(--vwnr-font-ui);
+}
+
+.editor-layers.is-dragging {
+  cursor: grabbing;
+}
+
+.editor-layer[data-drop="above"] {
+  box-shadow: inset 0 2px var(--vwnr-accent);
+}
+
+.editor-layer[data-drop="below"] {
+  box-shadow: inset 0 -2px var(--vwnr-accent);
+}
+
+.editor-layer[data-drop="into"] {
+  box-shadow: inset 0 0 0 2px var(--vwnr-accent);
+}
+
+.pe-style-part {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--vwnr-line);
+}
+
+.pe-layer-props output {
+  width: 34px;
+  text-align: right;
+  color: var(--vwnr-muted);
+  font: 11px var(--vwnr-font-mono);
 }
 
 .pe-layer-mask-badge.is-editing {

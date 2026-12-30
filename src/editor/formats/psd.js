@@ -301,6 +301,7 @@ function convertPsdNodesToLayers(nodes, idState, warnings, options) {
             };
             if (mask) groupLayer.mask = mask;
             if (node.clipping) groupLayer.clipping = true;
+            readEffects(node, groupLayer, warnings);
             out.push(groupLayer);
             continue;
         }
@@ -341,12 +342,7 @@ function convertPsdNodesToLayers(nodes, idState, warnings, options) {
         if (node.transparencyProtected) layer.locked = true;
         if (node.text) layer.textData = summarizeTextLayer(node.text);
         if (node.adjustment) layer.adjustmentData = node.adjustment;
-        if (node.effects) {
-            layer.effects = node.effects;
-            if (!node.effects.disabled) {
-                warnings.push(`PSD layer "${name}" contains Photoshop layer effects (preserved as metadata).`);
-            }
-        }
+        readEffects(node, layer, warnings);
 
         out.push(layer);
     }
@@ -515,6 +511,48 @@ function buildPsdMaskNode(maskObj, fallbackX, fallbackY, fallbackW, fallbackH, b
     };
 }
 
+const hexOf = ({ r = 0, g = 0, b = 0 } = {}) => `#${[r, g, b].map(v => Math.min(255, Math.max(0, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
+const rgbOf = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) });
+const lengthOf = (value, fallback) => (Number.isFinite(value?.value) ? value.value : fallback);
+
+/** Photoshop's layer effects, as far as the editor has them, become the layer's styles; the others are named in a warning. */
+function readEffects(node, layer, warnings) {
+    const { effects } = node;
+    if (!effects) return;
+    layer.effects = effects;
+    if (effects.disabled) return;
+    const first = value => [value].flat().find(one => one && one.enabled !== false);
+    const plain = one => ({ color: hexOf(one.color), opacity: one.opacity ?? 1 });
+    const styles = {};
+    for (const [name, key] of [['shadow', 'dropShadow'], ['innerShadow', 'innerShadow']]) {
+        const one = first(effects[key]);
+        if (one) styles[name] = { ...plain(one), angle: one.angle ?? 120, distance: lengthOf(one.distance, 5), size: lengthOf(one.size, 5) };
+    }
+    const glow = first(effects.outerGlow), overlay = first(effects.solidFill), stroke = first(effects.stroke);
+    if (glow?.color) styles.glow = { ...plain(glow), size: lengthOf(glow.size, 5) };
+    if (overlay) styles.overlay = plain(overlay);
+    if (stroke?.color) styles.stroke = { ...plain(stroke), width: Math.max(1, lengthOf(stroke.size, 3)), position: stroke.position || 'outside' };
+    if (Object.keys(styles).length) layer.styles = styles;
+    const other = ['innerGlow', 'bevel', 'satin', 'gradientOverlay', 'patternOverlay'].filter(key => first(effects[key]));
+    if (other.length) warnings.push(`PSD layer "${node.name}" has effects that are not shown here: ${other.join(', ')}.`);
+}
+
+function effectsOf({ shadow, innerShadow, glow, overlay, stroke }) {
+    const px = value => ({ units: 'Pixels', value: Math.round(value) });
+    const plain = ({ color, opacity }, blendMode = 'normal') => ({ present: true, showInDialog: true, enabled: true, blendMode, color: rgbOf(color), opacity });
+    const cast = style => ({
+        ...plain(style, 'multiply'), angle: style.angle, distance: px(style.distance), size: px(style.size), choke: px(0),
+        useGlobalLight: false, antialiased: false, layerConceals: true,
+    });
+    return {
+        ...(shadow ? { dropShadow: [cast(shadow)] } : {}),
+        ...(innerShadow ? { innerShadow: [cast(innerShadow)] } : {}),
+        ...(glow ? { outerGlow: { ...plain(glow), size: px(glow.size), choke: px(0), technique: 'softer', noise: 0, range: 50, jitter: 0, antialiased: false } } : {}),
+        ...(overlay ? { solidFill: [plain(overlay)] } : {}),
+        ...(stroke ? { stroke: [{ ...plain(stroke), size: px(stroke.width), position: stroke.position, fillType: 'color', overprint: false }] } : {}),
+    };
+}
+
 function convertLayersToPsdNodes(layers, bitsPerChannel) {
     if (!Array.isArray(layers)) return [];
     const out = [];
@@ -535,6 +573,7 @@ function convertLayersToPsdNodes(layers, bitsPerChannel) {
                 children: convertLayersToPsdNodes(layer.children || [], bitsPerChannel),
             };
             if (layer.clipping) groupNode.clipping = true;
+            if (layer.styles) groupNode.effects = effectsOf(layer.styles);
             if (layer.mask) {
                 const m = buildPsdMaskNode(layer.mask, 0, 0, layer.mask.width || 0, layer.mask.height || 0, bitsPerChannel);
                 if (m) groupNode.mask = m;
@@ -561,6 +600,7 @@ function convertLayersToPsdNodes(layers, bitsPerChannel) {
         };
 
         if (layer.clipping) psdNode.clipping = true;
+        if (layer.styles) psdNode.effects = effectsOf(layer.styles);
         if (layer.locked) psdNode.transparencyProtected = true;
 
         if (w > 0 && h > 0 && rgba) {

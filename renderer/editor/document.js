@@ -4,12 +4,12 @@
     if (typeof module === 'object' && module.exports) {
         const ColorEngine = require('./color-engine');
         const Layers = require('./layers');
-        module.exports = factory(ColorEngine, Layers, require('./selection'), require('./paths'));
+        module.exports = factory(ColorEngine, Layers, require('./selection'), require('./paths'), require('./layer-styles'));
     } else {
         root.VaultEditor = root.VaultEditor || {};
-        root.VaultEditor.Document = factory(root.VaultEditor.ColorEngine, root.VaultEditor.Layers, root.VaultEditor.Selection, root.VaultEditor.Paths);
+        root.VaultEditor.Document = factory(root.VaultEditor.ColorEngine, root.VaultEditor.Layers, root.VaultEditor.Selection, root.VaultEditor.Paths, root.VaultEditor.LayerStyles);
     }
-})(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine, Layers, { SelectionMask }, Paths) {
+})(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine, Layers, { SelectionMask }, Paths, { scaled }) {
     const { clamp, convertBufferColorSpace } = ColorEngine;
     const {
         defaultAdjustmentParams,
@@ -460,6 +460,65 @@
             return true;
         }
 
+        /** Whether a layer can go `where` ('above', 'below' or, for a group, 'into') another one. */
+        canPlace(id, targetId, where) {
+            const entry = this.findLayerEntry(id), target = this.findLayer(targetId);
+            if (!entry || !target || id === targetId || (where === 'into' && target.type !== 'group')) return false;
+            return !(entry.layer.children && this.findLayerEntry(targetId, entry.layer.children)); // not into itself
+        }
+
+        placeLayer(id, targetId, where) {
+            if (!this.canPlace(id, targetId, where)) return false;
+            const { layer, list, index } = this.findLayerEntry(id);
+            list.splice(index, 1);
+            const target = this.findLayerEntry(targetId);
+            if (where === 'into') target.layer.children.push(layer);
+            else target.list.splice(target.index + (where === 'above' ? 1 : 0), 0, layer);
+            return true;
+        }
+
+        /** Put a layer in a new group of its own. */
+        groupLayer(id = this.activeLayerId, name = 'Group') {
+            const entry = this.findLayerEntry(id);
+            if (!entry) return null;
+            const group = Layers.createGroupLayer({ name, blendMode: Layers.PASS_THROUGH });
+            group.children = [entry.layer];
+            entry.list[entry.index] = group;
+            this.activeLayerId = group.id;
+            return group;
+        }
+
+        ungroup(id = this.activeLayerId) {
+            const entry = this.findLayerEntry(id);
+            if (entry?.layer.type !== 'group') return false;
+            const { children } = entry.layer;
+            if (!children.length && this.layers.length === 1) return false;
+            entry.list.splice(entry.index, 1, ...children);
+            this.activeLayerId = (children[children.length - 1] || entry.list[entry.index - 1] || entry.list[0] || this.layers[this.layers.length - 1]).id;
+            return true;
+        }
+
+        /** Make one layer of pixels of a group. */
+        mergeGroup(id = this.activeLayerId, applyAdjustmentsFn = null) {
+            const entry = this.findLayerEntry(id);
+            if (entry?.layer.type !== 'group') return null;
+            const { layer } = entry;
+            const pixels = compositeStack(layer.children, this.width, this.height, applyAdjustmentsFn, null);
+            entry.list[entry.index] = createRasterLayer({ ...layer, width: this.width, height: this.height, pixels });
+            return entry.list[entry.index];
+        }
+
+        /** One layer of everything that shows; hidden layers stay as they are. */
+        mergeVisible(applyAdjustmentsFn = null) {
+            const at = this.layers.findIndex(layer => layer.visible !== false);
+            if (at < 0) return null;
+            const pixels = compositeStack(this.layers, this.width, this.height, applyAdjustmentsFn, null);
+            const merged = createRasterLayer({ name: this.layers[at].name, width: this.width, height: this.height, pixels });
+            this.layers = this.layers.flatMap((layer, i) => (i === at ? [merged] : layer.visible === false ? [layer] : []));
+            this.activeLayerId = merged.id;
+            return merged;
+        }
+
         rasterizeLayerById(id = this.activeLayerId) {
             const entry = this.findLayerEntry(id);
             if (!entry) return null;
@@ -533,6 +592,7 @@
             const sy = newH / this.height;
             const scaleLayerList = list => {
                 for (const layer of list) {
+                    if (layer.styles) layer.styles = scaled(layer.styles, (sx + sy) / 2);
                     if (layer.type === 'group' && layer.children) {
                         scaleLayerList(layer.children);
                     } else if (layer.type === 'text') {
@@ -791,6 +851,8 @@
                 if (layer.params) out.params = layer.params;
                 if (layer.textMeta) out.textMeta = layer.textMeta;
                 if (layer.shapeMeta) out.shapeMeta = layer.shapeMeta;
+                if (layer.styles) out.styles = layer.styles;
+                if (layer.type === 'group') out.opened = layer.expanded !== false;
                 if (layer.mask) {
                     // No file format knows an inverted mask, so it is written as it looks
                     const data = layer.mask.inverted ? layer.mask.data.map(v => 255 - v) : new Uint8Array(layer.mask.data);
@@ -886,6 +948,8 @@
                     blendMode: l.blendMode || 'normal',
                     locked: !!l.locked,
                     clipToBelow: !!(l.clipToBelow || l.clipping),
+                    styles: l.styles,
+                    expanded: l.opened,
                     x,
                     y,
                     width: w,

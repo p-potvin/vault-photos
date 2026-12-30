@@ -638,7 +638,7 @@
         showDock(true);
         el('photo-editor-tool-name').textContent = mode.name;
         el('photo-editor-tool-hint').textContent = mode.hint;
-        for (const id of ['photo-editor-adjustments', 'photo-editor-effects', 'photo-editor-ai']) el(id).style.display = 'none';
+        for (const id of ['photo-editor-adjustments', 'photo-editor-effects', 'photo-editor-ai']) el(id).hidden = true;
         document.querySelectorAll('#photo-editor-modal [data-options]').forEach(group => { group.hidden = true; });
         setToolOptions('');
         const host = toolOptionsHost();
@@ -660,87 +660,40 @@
     }
 
     // ── Layers UI ───────────────────────────────────────────────────────────
-    function renderLayerList() {
-        const list = el('photo-editor-layers');
-        const c = getCanvas();
-        if (!list || !doc) return;
-
-        const layersDesc = [...doc.layers].reverse();
-        const nodes = layersDesc.map(layer => {
-            const li = document.createElement('li');
-            const isActive = layer.id === doc.activeLayerId;
-            li.className = 'editor-layer' + (isActive ? ' is-active' : '');
-            li.addEventListener('click', () => {
-                doc.activeLayerId = layer.id;
-                editingMask = false;
-                // Its settings are what there is to change on an adjustment layer
-                if (layer.type === 'adjustment' && !['adjust', 'effects'].includes(currentTool)) setActiveTool('adjust');
-                else if (['text', 'markup', 'draw'].includes(currentTool)) setActiveTool(currentTool);
-                adjustPanel.sync();
-                renderLayerList();
-            });
-
-            const visBtn = document.createElement('button');
-            visBtn.type = 'button';
-            visBtn.className = 'pe-layer-vis';
-            visBtn.setAttribute('aria-label', layer.visible ? 'Hide layer' : 'Show layer');
-            visBtn.setAttribute('aria-pressed', String(layer.visible));
-            visBtn.textContent = layer.visible ? '●' : '○';
-            visBtn.addEventListener('click', ev => {
-                ev.stopPropagation();
-                pushHistory(layer.visible ? 'Hide layer' : 'Show layer');
-                layer.visible = !layer.visible;
-                renderCanvas();
-            });
-
-            const thumb = document.createElement('canvas');
-            thumb.className = 'editor-layer__thumb';
-            thumb.width = 40;
-            thumb.height = 40;
-            thumb.setAttribute('aria-hidden', 'true');
-            if (isActive) thumb.id = 'photo-editor-layer-thumb';
-            thumb.addEventListener('click', ev => {
-                if (!ev.ctrlKey && !ev.metaKey) return;
-                ev.stopPropagation();
-                commands.selectLayerPixels(layer);
-            });
-            drawLayerThumb(thumb, layer, doc.layers.length === 1 ? c : null);
-
-            const name = document.createElement('span');
-            name.className = 'editor-layer__name';
-            name.textContent = layer.name || 'Layer';
-
-            li.append(visBtn, thumb, name);
-
-            if (layer.mask) {
-                const maskBadge = document.createElement('button');
-                maskBadge.type = 'button';
-                maskBadge.className = 'pe-layer-mask-badge' + (isActive && editingMask ? ' is-editing' : '');
-                maskBadge.textContent = 'M';
-                maskBadge.setAttribute('aria-label', 'Edit layer mask');
-                maskBadge.addEventListener('click', ev => {
-                    ev.stopPropagation();
-                    if (ev.ctrlKey || ev.metaKey) { commands.selectLayerPixels(layer, true); return; }
-                    doc.activeLayerId = layer.id;
-                    editingMask = !editingMask;
-                    renderLayerList();
-                });
-                li.append(maskBadge);
-            }
-
-            if (isActive) {
-                const size = document.createElement('span');
-                size.className = 'editor-layer__size';
-                size.id = 'photo-editor-layer-size';
-                size.textContent = `${layer.width || doc.width}×${layer.height || doc.height}`;
-                li.append(size);
-            }
-            return li;
-        });
-
-        list.replaceChildren(...nodes);
-        syncLayerPropsUi();
+    function chooseLayer(layer) {
+        doc.activeLayerId = layer.id;
+        editingMask = false;
+        // Its settings are what there is to change on an adjustment layer
+        if (layer.type === 'adjustment' && !['adjust', 'effects'].includes(currentTool)) setActiveTool('adjust');
+        else if (['text', 'markup', 'draw'].includes(currentTool)) setActiveTool(currentTool);
+        adjustPanel.sync();
+        renderLayerList();
     }
+
+    const layersPanel = VE.LayersPanel.createLayersPanel({
+        getDoc: () => doc,
+        choose: layer => {
+            if (mode) endMode(true);
+            chooseLayer(layer);
+        },
+        pushHistory,
+        render: renderCanvas,
+        drawThumb: (thumb, layer) => drawLayerThumb(thumb, layer, doc.layers.length === 1 ? getCanvas() : null),
+        selectPixels: (layer, maskOnly) => commands.selectLayerPixels(layer, maskOnly),
+        isEditingMask: () => editingMask,
+        editMask: layer => {
+            const editing = !(editingMask && layer.id === doc.activeLayerId);
+            chooseLayer(layer);
+            editingMask = editing;
+            if (currentTool === 'draw') setActiveTool('draw');
+            renderLayerList();
+        },
+        openStyle: () => openMode('layerStyle'),
+        menu: () => commands.layerMenu(),
+        container: () => el('photo-editor-modal'),
+        shown: syncLayerPropsUi,
+    });
+    const renderLayerList = () => layersPanel.render();
 
     function drawLayerThumb(thumb, layer, activeCompositeCanvas) {
         const tctx = thumb.getContext('2d');
@@ -767,8 +720,12 @@
         const active = doc?.getActiveLayer?.();
         const blendSel = el('pe-layer-blend');
         const opSlider = el('pe-layer-opacity');
-        if (blendSel && active) blendSel.value = active.blendMode || 'normal';
-        if (opSlider && active) opSlider.value = String(active.opacity ?? 1);
+        if (!active) return;
+        const isGroup = active.type === 'group';
+        blendSel.querySelector(`[value="${Layers.PASS_THROUGH}"]`).hidden = !isGroup;
+        blendSel.value = active.blendMode || 'normal';
+        opSlider.value = String(active.opacity ?? 1);
+        el('pe-layer-opacity-value').textContent = `${Math.round((active.opacity ?? 1) * 100)}%`;
     }
 
     // ── Adjustments & Effects ───────────────────────────────────────────────
@@ -1405,9 +1362,9 @@
     function beginMove({ duplicate = false } = {}) {
         const layer = doc.getActiveLayer();
         const refuse = message => { if (window.showToast) window.showToast(message, 'info'); return null; };
-        if (!layer?.pixels) return refuse('This layer has no pixels to move');
+        if (!layer?.pixels && layer?.type !== 'group') return refuse('This layer has no pixels to move');
         if (layer.locked) return refuse('This layer is locked');
-        const area = ensureSelection().hasSelection() ? selection : null;
+        const area = ensureSelection().hasSelection() && layer.type !== 'group' ? selection : null;
         if (!duplicate && lastMove && lastMove.step === history.snapshotId && lastMove.session.layerId === layer.id) {
             return { session: lastMove.session, fromX: lastMove.session.dx, fromY: lastMove.session.dy };
         }
@@ -2113,6 +2070,8 @@
         isQuickMask: () => quickMask,
         toggleQuickMask,
         openMode,
+        renameLayer: () => layersPanel.rename(doc.activeLayerId),
+        adjust: renderEngine.applyAdjustments.bind(renderEngine),
         savedChanged,
         toast: (message, type) => { if (window.showToast) window.showToast(message, type); },
     });
@@ -2275,8 +2234,9 @@
         const blendSel = el('pe-layer-blend');
         if (blendSel) {
             if (!blendSel.options.length) {
-                for (const mode of Layers.BLEND_MODES) {
-                    blendSel.add(new Option(mode, mode));
+                for (const mode of [Layers.PASS_THROUGH, ...Layers.BLEND_MODES]) {
+                    const name = mode.replace('-', ' ');
+                    blendSel.add(new Option(name[0].toUpperCase() + name.slice(1), mode));
                 }
             }
             blendSel.addEventListener('change', () => {
@@ -2314,26 +2274,8 @@
             setActiveTool('adjust');
             renderCanvas();
         });
-        el('pe-layer-add-text')?.addEventListener('click', () => {
-            if (!doc) return;
-            pushHistory('New text layer');
-            doc.addLayer(Layers.createTextLayer({ text: 'Text', x: doc.width / 2, y: doc.height / 2, width: doc.width, height: doc.height }), true);
-            renderCanvas();
-        });
-        el('pe-layer-add-shape')?.addEventListener('click', () => {
-            if (!doc) return;
-            pushHistory('New shape layer');
-            doc.addLayer(Layers.createShapeLayer({
-                kind: 'rect',
-                x1: doc.width * 0.25,
-                y1: doc.height * 0.25,
-                x2: doc.width * 0.75,
-                y2: doc.height * 0.75,
-                width: doc.width,
-                height: doc.height,
-            }), true);
-            renderCanvas();
-        });
+        el('pe-layer-group').addEventListener('click', () => { if (doc) commands.run('layer-group'); });
+        el('pe-layer-style').addEventListener('click', () => { if (doc) commands.run('layer-style'); });
         el('pe-layer-mask')?.addEventListener('click', () => {
             const layer = doc?.getActiveLayer();
             if (!layer) return;
@@ -2351,18 +2293,8 @@
             doc.duplicateLayer();
             renderCanvas();
         });
-        el('pe-layer-merge')?.addEventListener('click', () => {
-            if (!doc || doc.layers.length < 2) return;
-            pushHistory('Merge down');
-            doc.mergeDown(doc.activeLayerId, renderEngine.applyAdjustments.bind(renderEngine));
-            renderCanvas();
-        });
-        el('pe-layer-del')?.addEventListener('click', () => {
-            if (!doc || doc.layers.length < 2) return;
-            pushHistory('Delete layer');
-            doc.removeLayer(doc.activeLayerId);
-            renderCanvas();
-        });
+        el('pe-layer-merge').addEventListener('click', () => { if (doc) commands.run('layer-merge'); });
+        el('pe-layer-del').addEventListener('click', () => { if (doc) commands.run('layer-delete'); });
 
         // Topbar document actions
         el('pe-act-new')?.addEventListener('click', async () => {
@@ -2625,6 +2557,8 @@
         const modal = el('photo-editor-modal');
         Menu.attachMenu(el('pe-menu-edit'), 'Edit', () => commands.editMenu(), modal);
         Menu.attachMenu(el('pe-menu-select'), 'Select', () => commands.selectMenu(), modal);
+        Menu.attachMenu(el('pe-menu-layer'), 'Layer', () => commands.layerMenu(), modal);
+        layersPanel.attach();
 
         window.addEventListener('resize', () => {
             if (editorOpen() && doc) renderCanvas();

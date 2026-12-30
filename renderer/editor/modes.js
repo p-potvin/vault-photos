@@ -2,7 +2,7 @@
 
 /**
  * What takes over the canvas and the options panel until it is applied (Enter) or cancelled (Esc): Free Transform,
- * Transform Selection, Select and Mask, Color Range. A mode has
+ * Transform Selection, Select and Mask, Color Range, Layer Style. A mode has
  *   `name`, `hint`, `cursor`, `panel(host)`, `draw(context, px, phase)`, `apply()`, `cancel()`,
  *   and where it needs them `down(event, point)`, `move(event, point)`, `up()`, `key(event)`, `beforeRender()`.
  * `app` is the editor (see `createModes` in photo-editor.js). `app.start(mode)` shows a mode; the editor calls
@@ -410,7 +410,83 @@
             }
         }
 
+        // ── Layer style ─────────────────────────────────────────────────────
+        const STYLE_PARTS = [
+            ['shadow', 'Drop shadow'], ['innerShadow', 'Inner shadow'], ['glow', 'Outer glow'], ['overlay', 'Color overlay'], ['stroke', 'Outline'],
+        ];
+        const STYLE_LENGTHS = { distance: ['Distance', 0, 200], size: ['Size', 0, 200], width: ['Width', 1, 100] };
+
+        class StyleMode {
+            constructor(layer) {
+                this.name = 'Layer style';
+                this.hint = 'These follow the shape of the layer and can be changed at any time.';
+                this.cursor = 'default';
+                this.id = layer.id;
+                this.before = layer.styles;
+            }
+
+            get layer() { return app.getDoc().findLayer(this.id); }
+
+            set(part, changes) {
+                const styles = { ...this.layer.styles, [part]: changes && { ...this.layer.styles?.[part], ...changes } };
+                this.layer.styles = Object.values(styles).some(Boolean) ? styles : null;
+                app.requestRender();
+            }
+
+            panel(host) {
+                const { DEFAULTS } = VE.LayerStyles;
+                const { width, height } = app.getDoc();
+                const scale = Math.max(1, Math.min(width, height) / 1000);
+                for (const [part, title] of STYLE_PARTS) {
+                    const style = this.layer.styles?.[part];
+                    Panel.checkbox(host, title, { value: !!style, set: on => {
+                        this.set(part, on ? VE.LayerStyles.scaled({ [part]: DEFAULTS[part] }, Math.round(scale))[part] : null);
+                        app.showPanel();
+                    } });
+                    if (!style) continue;
+                    const body = document.createElement('div');
+                    body.className = 'pe-style-part';
+                    host.append(body);
+                    const label = text => `${title}: ${text}`;
+                    Panel.color(body, 'Color', { label: label('Color'), value: style.color, set: color => this.set(part, { color }) });
+                    if (style.position) {
+                        Panel.select(body, 'Position', {
+                            label: label('Position'), value: style.position, set: position => this.set(part, { position }),
+                            options: [['outside', 'Outside'], ['center', 'Center'], ['inside', 'Inside']],
+                        });
+                    }
+                    for (const [key, [text, min, max]] of Object.entries(STYLE_LENGTHS)) {
+                        if (style[key] === undefined) continue;
+                        Panel.slider(body, text, { label: label(text), min, max: Math.round(Math.max(max * scale, style[key])), value: Math.round(style[key]), set: value => this.set(part, { [key]: value }) });
+                    }
+                    if (style.angle !== undefined) {
+                        Panel.slider(body, 'Angle', { label: label('Angle'), min: -180, max: 180, value: style.angle, unit: '°', set: angle => this.set(part, { angle }) });
+                    }
+                    Panel.slider(body, 'Opacity', {
+                        label: label('Opacity'), min: 0, max: 1, step: 0.01, value: style.opacity, format: v => `${Math.round(v * 100)}%`, set: opacity => this.set(part, { opacity }),
+                    });
+                }
+            }
+
+            draw() { /* the picture itself shows the result */ }
+
+            apply() {
+                if (JSON.stringify(this.layer?.styles || null) === JSON.stringify(this.before || null)) app.undoStep();
+                else app.render();
+            }
+
+            cancel() { app.undoStep(); }
+        }
+
+        function layerStyle() {
+            const layer = app.getDoc().getActiveLayer();
+            if (!layer || layer.type === 'adjustment') { app.toast('An adjustment layer has no shape to style', 'info'); return; }
+            app.pushHistory('Layer style');
+            app.start(new StyleMode(layer));
+        }
+
         return {
+            layerStyle,
             freeTransform,
             transformSelection,
             selectAndMask: () => app.start(new RefineMode()),

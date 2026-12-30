@@ -65,7 +65,8 @@
 
     /** The topmost visible layer of a type whose box holds a point. */
     function hit(doc, type, { x, y }) {
-        return [...doc.layers].reverse().find(layer => layer.type === type && layer.visible &&
+        const all = layers => [...layers].reverse().flatMap(layer => (!layer.visible ? [] : layer.type === 'group' ? all(layer.children) : [layer]));
+        return all(doc.layers).find(layer => layer.type === type &&
             x >= layer.x && y >= layer.y && x < layer.x + layer.width && y < layer.y + layer.height) || null;
     }
 

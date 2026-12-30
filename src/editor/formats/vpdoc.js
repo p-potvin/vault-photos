@@ -27,7 +27,7 @@ const VPDOC_MIMETYPE = 'application/x-vault-photos-document';
 const VPDOC_SCHEMA_VERSION = 1;
 
 // What the editor itself keeps on a layer and on the document, next to what every format has
-const LAYER_EXTRAS = ['params', 'textMeta', 'shapeMeta'];
+const LAYER_EXTRAS = ['params', 'textMeta', 'shapeMeta', 'styles'];
 const DOCUMENT_EXTRAS = ['name', 'background', 'liveAdjustments', 'activeLayerId'];
 const pick = (from, names) => Object.fromEntries(names.filter(name => from[name] !== undefined).map(name => [name, from[name]]));
 
@@ -89,6 +89,7 @@ function serializeVpdocLayers(layers, state) {
                 locked: Boolean(layer.locked),
                 mask: maskMeta,
                 children: serializeVpdocLayers(layer.children || [], state),
+                ...pick(layer, LAYER_EXTRAS),
             });
             continue;
         }
@@ -190,6 +191,7 @@ function hydrateVpdocLayers(manifestLayers, files, warnings) {
             if (item.clipping) group.clipping = true;
             if (item.locked) group.locked = true;
             if (maskObj) group.mask = maskObj;
+            Object.assign(group, pick(item, LAYER_EXTRAS));
             out.push(group);
             continue;
         }

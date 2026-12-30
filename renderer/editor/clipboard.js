@@ -160,6 +160,9 @@
             this.layerId = layer.id;
             this.dx = this.dy = 0;
             this.origin = { x: layer.x || 0, y: layer.y || 0 };
+            const parts = group => group.children.flatMap(child => (child.type === 'group' ? parts(child) : [child]));
+            /** The layers in a group, which move together. */
+            this.parts = layer.type === 'group' ? parts(layer).map(({ id, x = 0, y = 0 }) => ({ id, x, y })) : null;
             this.clip = selection ? copyFromLayer({ ...layer, mask: null }, selection) : null;
             this.empty = !!selection && !this.clip;
             if (!this.clip) return;
@@ -173,6 +176,10 @@
             if (!layer || this.empty) return;
             this.dx = Math.round(dx);
             this.dy = Math.round(dy);
+            if (this.parts) {
+                for (const { id, x, y } of this.parts) Object.assign(this.doc.findLayer(id) || {}, { x: x + this.dx, y: y + this.dy });
+                return;
+            }
             if (!this.clip) {
                 layer.x = this.origin.x + this.dx;
                 layer.y = this.origin.y + this.dy;

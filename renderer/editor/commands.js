@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The editor's Edit and Select commands: one table that feeds the menus and the keyboard, with Photoshop's
+ * The editor's Edit, Select and Layer commands: one table that feeds the menus and the keyboard, with Photoshop's
  * shortcuts. `app` is how the commands reach the open document (see `createCommands` in photo-editor.js).
  */
 (function (root) {
@@ -226,6 +226,44 @@
             app.render();
         }
 
+        // ── Layers ──────────────────────────────────────────────────────────
+        /** Do something to the layers in one undo step; `change` gets the document and the layer in hand. */
+        const onLayers = (label, change) => () => {
+            app.pushHistory(label);
+            change(doc(), active());
+            app.render();
+        };
+        const isGroup = () => active()?.type === 'group';
+        const entry = () => (active() ? doc().findLayerEntry(active().id) : null);
+        const hasMask = () => !!active()?.mask;
+        const hasBelow = () => entry()?.index > 0;
+        const move = (label, by) => onLayers(label, d => {
+            const { list, index } = entry();
+            d.reorderLayer(d.activeLayerId, by === Infinity ? list.length - 1 : by === -Infinity ? 0 : index + by);
+        });
+        const canMove = up => () => { const at = entry(); return !!at && (up ? at.index < at.list.length - 1 : at.index > 0); };
+
+        async function layerOpacity() {
+            const layer = active();
+            const answer = await Dialogs.showFieldsDialog('Layer opacity', [
+                { key: 'opacity', label: 'Opacity (%)', type: 'number', min: 0, max: 100, value: Math.round((layer.opacity ?? 1) * 100) },
+            ]);
+            if (!answer || active() !== layer) return;
+            onLayers('Layer opacity', () => { layer.opacity = answer.opacity / 100; })();
+        }
+
+        /** Make what a mask hides really transparent. */
+        function applyMask(d, layer) {
+            const made = layer.type === 'raster' ? layer : d.rasterizeLayerById(layer.id);
+            const { data, enabled, inverted } = made.mask;
+            if (enabled !== false) {
+                for (let i = 0; i < data.length; i++) made.pixels[i * 4 + 3] = Math.round((made.pixels[i * 4 + 3] * (inverted ? 255 - data[i] : data[i])) / 255);
+            }
+            made.mask = null;
+        }
+
+        let copiedStyle = null;
+
         // ── Saved selections and paths ──────────────────────────────────────
         const freeName = (base, list) => {
             let number = 1;
@@ -343,6 +381,40 @@
             'selection-to-path': { label: 'Path from selection…', enabled: hasSel, run: selectionToPath },
             'quick-mask': { label: 'Quick mask', key: 'Q', enabled: always, checked: () => app.isQuickMask(), run: () => app.toggleQuickMask() },
             'to-mask': { label: 'Layer mask from selection', enabled: hasSel, run: layerMask },
+
+            'layer-new': { label: 'New layer', key: 'Ctrl+Shift+N', enabled: always, run: onLayers('New layer', d => d.addLayer(Layers.createRasterLayer({ width: d.width, height: d.height }), true)) },
+            'layer-duplicate': { label: 'Duplicate layer', enabled: always, run: onLayers('Duplicate layer', d => d.duplicateLayer()) },
+            'layer-rename': { label: 'Rename layer…', key: 'F2', enabled: always, run: () => app.renameLayer() },
+            'layer-delete': { label: 'Delete layer', enabled: () => !!doc() && (doc().layers.length > 1 || doc().activeLayerId !== doc().layers[0]?.id), run: onLayers('Delete layer', d => d.removeLayer(d.activeLayerId)) },
+            'layer-group': { label: 'Group layer', key: 'Ctrl+G', enabled: always, run: onLayers('Group layer', d => d.groupLayer()) },
+            'layer-ungroup': { label: 'Ungroup', key: 'Ctrl+Shift+G', enabled: isGroup, run: onLayers('Ungroup', d => d.ungroup()) },
+            'layer-lock': { label: 'Lock', enabled: always, checked: () => !!active()?.locked, run: onLayers('Lock layer', (_d, layer) => { layer.locked = !layer.locked; }) },
+            'layer-clip': { label: 'Clip to the layer below', key: 'Ctrl+Alt+G', enabled: () => hasBelow() || !!active()?.clipToBelow, checked: () => !!active()?.clipToBelow, run: onLayers('Clip to the layer below', (_d, layer) => { layer.clipToBelow = !layer.clipToBelow; }) },
+            'layer-opacity': { label: 'Opacity…', enabled: always, run: layerOpacity },
+            'layer-style': { label: 'Layer style…', enabled: () => !!active() && active().type !== 'adjustment', run: () => app.openMode('layerStyle') },
+            'layer-style-copy': { label: 'Copy layer style', enabled: () => VE.LayerStyles.has(active()), run: () => { copiedStyle = active().styles; } },
+            'layer-style-paste': { label: 'Paste layer style', enabled: () => !!copiedStyle && !!active() && active().type !== 'adjustment', run: onLayers('Paste layer style', (_d, layer) => { layer.styles = copiedStyle; }) },
+            'layer-style-clear': { label: 'Clear layer style', enabled: () => VE.LayerStyles.has(active()), run: onLayers('Clear layer style', (_d, layer) => { layer.styles = null; }) },
+            'mask-add': { label: 'Add mask', enabled: () => !!active() && !hasMask(), run: () => {
+                if (hasSel()) layerMask();
+                else onLayers('Add mask', (d, layer) => new Selection.SelectionMask(d.width, d.height).toLayerMask(layer))();
+            } },
+            'mask-enabled': { label: 'Mask on', enabled: hasMask, checked: () => hasMask() && active().mask.enabled !== false, run: onLayers('Mask on or off', (_d, { mask }) => { mask.enabled = mask.enabled === false; }) },
+            'mask-invert': { label: 'Invert mask', enabled: hasMask, run: onLayers('Invert mask', (_d, { mask }) => { mask.data = mask.data.map(v => 255 - v); }) },
+            'mask-select': { label: 'Selection from mask', enabled: hasMask, run: () => selectLayerPixels(active(), true) },
+            'mask-apply': { label: 'Apply mask', enabled: () => hasMask() && hasPixels(), run: onLayers('Apply mask', applyMask) },
+            'mask-delete': { label: 'Delete mask', enabled: hasMask, run: onLayers('Delete mask', (_d, layer) => { layer.mask = null; }) },
+            'layer-rasterize': { label: 'Turn into pixels', enabled: () => ['text', 'shape'].includes(active()?.type), run: onLayers('Turn into pixels', d => d.rasterizeLayerById()) },
+            'layer-raise': { label: 'Move up', key: 'Ctrl+]', enabled: canMove(true), run: move('Reorder layers', 1) },
+            'layer-lower': { label: 'Move down', key: 'Ctrl+[', enabled: canMove(false), run: move('Reorder layers', -1) },
+            'layer-top': { label: 'Move to the top', key: 'Ctrl+Shift+}', enabled: canMove(true), run: move('Reorder layers', Infinity) },
+            'layer-bottom': { label: 'Move to the bottom', key: 'Ctrl+Shift+{', enabled: canMove(false), run: move('Reorder layers', -Infinity) },
+            'layer-merge': { label: 'Merge down', key: 'Ctrl+E', enabled: () => isGroup() || hasBelow(), run: () => {
+                if (!isGroup() && (active().locked || entry().list[entry().index - 1].locked)) { app.toast('This layer is locked', 'info'); return; }
+                onLayers(isGroup() ? 'Merge group' : 'Merge down', d => (isGroup() ? d.mergeGroup(undefined, app.adjust) : d.mergeDown(undefined, app.adjust)))();
+            } },
+            'layer-merge-visible': { label: 'Merge visible', key: 'Ctrl+Shift+E', enabled: () => doc()?.layers.some(layer => layer.visible !== false), run: onLayers('Merge visible', d => d.mergeVisible(app.adjust)) },
+            'layer-flatten': { label: 'Flatten picture', enabled: always, run: onLayers('Flatten picture', d => d.flatten(app.adjust)) },
         };
 
         const EDIT_MENU = ['cut', 'copy', 'copy-merged', 'paste', 'paste-in-place', 'paste-into', 'clear', '-',
@@ -350,13 +422,16 @@
         const SELECT_MENU = ['select-all', 'deselect', 'reselect', 'inverse', 'select-layer', 'color-range', '-',
             'select-and-mask', 'feather', 'sharpen-edge', 'smooth', 'expand', 'contract', 'border', 'fill-holes', 'rounded-rectangle', 'transform-selection', '-',
             'quick-mask', 'to-mask', 'save-selection', 'load-selection', '-', 'path-to-selection', 'selection-to-path'];
+        const LAYER_MENU = ['layer-new', 'layer-duplicate', 'layer-rename', 'layer-delete', '-', 'layer-style', 'layer-style-copy', 'layer-style-paste', 'layer-style-clear', '-',
+            'mask-add', 'mask-enabled', 'mask-invert', 'mask-select', 'mask-apply', 'mask-delete', '-', 'layer-group', 'layer-ungroup', 'layer-clip', 'layer-lock', 'layer-opacity', 'layer-rasterize', '-',
+            'layer-raise', 'layer-lower', 'layer-top', 'layer-bottom', '-', 'layer-merge', 'layer-merge-visible', 'layer-flatten'];
         const CONTEXT_MENU = ['deselect', 'inverse', 'feather', 'select-and-mask', 'transform-selection', '-', 'cut', 'copy', 'paste', 'layer-via-copy', 'layer-via-cut', 'free-transform', '-',
             'fill-ai', 'to-mask', 'crop-to-selection'];
 
         const items = ids => ids.map(id => (id === '-' ? '-' : {
             id,
             label: commands[id].label,
-            shortcut: commands[id].key,
+            shortcut: commands[id].key?.replace('}', ']').replace('{', '['), // the keys as they are printed
             enabled: commands[id].enabled(),
             checked: commands[id].checked?.(),
             run: () => run(id),
@@ -365,7 +440,7 @@
         function run(id) {
             const command = commands[id];
             if (!command.enabled()) {
-                if (!doc() || id === 'deselect') return;
+                if (!doc() || id === 'deselect' || /^(layer|mask)-/.test(id)) return;
                 app.toast(command.enabled === hasPath ? 'Draw a path with the pen first'
                     : hasPixels() || command.enabled === hasSel ? 'Make a selection first' : 'This layer has no pixels to edit', 'info');
                 return;
@@ -398,6 +473,7 @@
             loadChannel,
             editMenu: () => items(EDIT_MENU),
             selectMenu: () => items(SELECT_MENU),
+            layerMenu: () => items(LAYER_MENU),
             contextMenu: () => items(CONTEXT_MENU),
             forgetSelection: () => { lastSelection = null; },
         };

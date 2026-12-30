@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: http: https:; media-src 'self' file:; object-src 'none'; base-uri 'none'">
-  <!-- v0.12.5 -->
+  <!-- v0.13.0 -->
   <title>Vault Photos</title>
   <link rel="icon" href="assets/logo-64.png">
   <link rel="stylesheet" href="renderer/app.css">
@@ -20,6 +20,7 @@
   <script defer src="renderer/image-viewer.js"></script>
   <script defer src="renderer/editor/color-engine.js"></script>
   <script defer src="renderer/editor/history.js"></script>
+  <script defer src="renderer/editor/layer-styles.js"></script>
   <script defer src="renderer/editor/layers.js"></script>
   <script defer src="renderer/editor/selection.js"></script>
   <script defer src="renderer/editor/paths.js"></script>
@@ -43,6 +44,7 @@
   <script defer src="renderer/editor/modes.js"></script>
   <script defer src="renderer/editor/pen.js"></script>
   <script defer src="renderer/editor/ai-panel.js"></script>
+  <script defer src="renderer/editor/layers-panel.js"></script>
   <script defer src="renderer/editor/crop.js"></script>
   <script defer src="renderer/editor/objects.js"></script>
   <script defer src="renderer/editor/commands.js"></script>
@@ -112,6 +114,7 @@
         <div class="pe-topbar__group">
           <button type="button" id="pe-menu-edit" class="pe-chip-btn pe-menu-btn">Edit</button>
           <button type="button" id="pe-menu-select" class="pe-chip-btn pe-menu-btn">Select</button>
+          <button type="button" id="pe-menu-layer" class="pe-chip-btn pe-menu-btn">Layer</button>
         </div>
         <span class="pe-topbar__sep" aria-hidden="true"></span>
         <div class="pe-topbar__group">
@@ -144,8 +147,8 @@
       <div class="pe-layer-toolbar" role="toolbar" aria-label="Layer actions">
         <button type="button" id="pe-layer-add-raster" class="pe-chip-btn" title="New raster layer" aria-label="New raster layer">+</button>
         <button type="button" id="pe-layer-add-adj" class="pe-chip-btn" title="New adjustment layer" aria-label="New adjustment layer"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 3v10"/></svg></button>
-        <button type="button" id="pe-layer-add-text" class="pe-chip-btn" title="New text layer" aria-label="New text layer">T</button>
-        <button type="button" id="pe-layer-add-shape" class="pe-chip-btn" title="New shape layer" aria-label="New shape layer">S</button>
+        <button type="button" id="pe-layer-group" class="pe-chip-btn" title="Group layer (Ctrl+G)" aria-label="Group layer"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v7H2z"/></svg></button>
+        <button type="button" id="pe-layer-style" class="pe-chip-btn" title="Layer style" aria-label="Layer style"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h7v7h-7z"/><path d="M12 5.5v6.5H5.5"/></svg></button>
         <button type="button" id="pe-layer-mask" class="pe-chip-btn" title="Add or toggle layer mask" aria-label="Add or toggle layer mask">M</button>
         <button type="button" id="pe-layer-dup" class="pe-chip-btn" title="Duplicate layer" aria-label="Duplicate layer"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1"/><path d="M3 11V3h8"/></svg></button>
         <button type="button" id="pe-layer-merge" class="pe-chip-btn" title="Merge down" aria-label="Merge down"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 3v8M5 8l3 3 3-3M3 13h10"/></svg></button>
@@ -153,7 +156,7 @@
       </div>
       <div class="pe-layer-props">
         <select id="pe-layer-blend" aria-label="Blend mode"></select>
-        <input id="pe-layer-opacity" type="range" min="0" max="1" step="0.01" value="1" aria-label="Layer opacity">
+        <input id="pe-layer-opacity" type="range" min="0" max="1" step="0.01" value="1" aria-label="Layer opacity"><output id="pe-layer-opacity-value">100%</output>
       </div>
       <ol class="editor-layers" id="photo-editor-layers" aria-label="Layers">
         <li class="editor-layer is-active"><canvas class="editor-layer__thumb" id="photo-editor-layer-thumb" width="40" height="40" aria-hidden="true"></canvas><span class="editor-layer__name">Photo</span><span class="editor-layer__size" id="photo-editor-layer-size"></span></li>

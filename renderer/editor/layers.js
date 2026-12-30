@@ -3,14 +3,16 @@
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) {
         const ColorEngine = require('./color-engine');
-        module.exports = factory(ColorEngine);
+        module.exports = factory(ColorEngine, () => require('./layer-styles'));
     } else {
         root.VaultEditor = root.VaultEditor || {};
-        root.VaultEditor.Layers = factory(root.VaultEditor.ColorEngine);
+        root.VaultEditor.Layers = factory(root.VaultEditor.ColorEngine, () => root.VaultEditor.LayerStyles);
     }
-})(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine) {
+})(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine, LayerStyles) {
     const { clamp, clamp01, hexToRgb } = ColorEngine;
 
+    /** Only for groups: the layers in it work on what is below the group, as if there were no group. */
+    const PASS_THROUGH = 'pass-through';
     const BLEND_MODES = [
         'normal',
         'multiply',
@@ -275,6 +277,7 @@
             blendMode: BLEND_MODES.includes(opts.blendMode) ? opts.blendMode : 'normal',
             locked: !!opts.locked,
             clipToBelow: !!opts.clipToBelow,
+            styles: opts.styles || null,
             x: Math.round(opts.x || 0),
             y: Math.round(opts.y || 0),
             width,
@@ -294,6 +297,7 @@
             blendMode: BLEND_MODES.includes(opts.blendMode) ? opts.blendMode : 'normal',
             locked: !!opts.locked,
             clipToBelow: !!opts.clipToBelow,
+            styles: opts.styles || null,
             params: { ...defaultAdjustmentParams(), ...(opts.params || {}) },
             mask: opts.mask ? cloneMask(opts.mask) : null,
         };
@@ -317,6 +321,7 @@
             blendMode: BLEND_MODES.includes(opts.blendMode) ? opts.blendMode : 'normal',
             locked: !!opts.locked,
             clipToBelow: !!opts.clipToBelow,
+            styles: opts.styles || null,
             x: Math.round(opts.x || 0),
             y: Math.round(opts.y || 0),
             width,
@@ -353,6 +358,7 @@
             blendMode: BLEND_MODES.includes(opts.blendMode) ? opts.blendMode : 'normal',
             locked: !!opts.locked,
             clipToBelow: !!opts.clipToBelow,
+            styles: opts.styles || null,
             x: Math.round(opts.x || 0),
             y: Math.round(opts.y || 0),
             width,
@@ -382,9 +388,10 @@
             name: opts.name || 'Group',
             visible: opts.visible !== false,
             opacity: clamp01(opts.opacity ?? 1),
-            blendMode: BLEND_MODES.includes(opts.blendMode) ? opts.blendMode : 'normal',
+            blendMode: [PASS_THROUGH, ...BLEND_MODES].includes(opts.blendMode) ? opts.blendMode : 'normal',
             locked: !!opts.locked,
             clipToBelow: !!opts.clipToBelow,
+            styles: opts.styles || null,
             expanded: opts.expanded !== false,
             children: Array.isArray(opts.children) ? opts.children.map(child => cloneLayer(child)) : [],
             mask: opts.mask ? cloneMask(opts.mask) : null,
@@ -727,6 +734,7 @@
                 blendMode: layer.blendMode,
                 locked: layer.locked,
                 clipToBelow: layer.clipToBelow,
+                styles: layer.styles,
                 x: layer.x,
                 y: layer.y,
                 width: layer.width,
@@ -845,6 +853,29 @@
             }
         }
 
+        return compositeOnto(dst, layers, docW, docH, applyAdjustmentsFn);
+    }
+
+    /** Fade from one picture to another, by an opacity and a mask. */
+    function fadeTo(dst, next, mask, opacity) {
+        for (let i = 0, p = 0; p < dst.length; i++, p += 4) {
+            const amount = opacity * (mask ? maskAlphaAt(mask, i % mask.width, Math.floor(i / mask.width)) : 1);
+            const from = dst[p + 3] * (1 - amount), to = next[p + 3] * amount, alpha = from + to;
+            if (alpha > 0) for (let c = 0; c < 3; c++) dst[p + c] = (dst[p + c] * from + next[p + c] * to) / alpha;
+            dst[p + 3] = alpha;
+        }
+    }
+
+    /** A layer, or a finished group, with its shadow, glow and outline. */
+    function compositeStyled(dst, docW, docH, layer, opts) {
+        const { below, face } = LayerStyles().render(layer);
+        for (const part of below) {
+            compositeLayerPixelsOnto(dst, docW, docH, part.pixels, part.x, part.y, part.width, part.height, { opacity: opts.opacity, clipAlpha: opts.clipAlpha });
+        }
+        compositeLayerPixelsOnto(dst, docW, docH, face.pixels, face.x, face.y, face.width, face.height, { ...opts, mask: null });
+    }
+
+    function compositeOnto(dst, layers, docW, docH, applyAdjustmentsFn) {
         let baseClipAlpha = null;
         let baseLayerBuffer = null;
         // What a clipped layer needs from the one below it is only worked out when there is a clipped layer above
@@ -856,14 +887,21 @@
 
             const clipAlpha = layer.clipToBelow ? baseClipAlpha : null;
 
-            if (layer.type === 'group') {
+            if (layer.type === 'group' && layer.blendMode === PASS_THROUGH && !clipAlpha && !clippedAbove(i) && !LayerStyles().has(layer)) {
+                const whole = (layer.opacity ?? 1) >= 1 && !layer.mask;
+                const next = compositeOnto(whole ? dst : dst.slice(), layer.children || [], docW, docH, applyAdjustmentsFn);
+                if (!whole) fadeTo(dst, next, layer.mask, clamp01(layer.opacity ?? 1));
+            } else if (layer.type === 'group') {
                 const groupBuf = compositeStack(layer.children || [], docW, docH, applyAdjustmentsFn, null);
-                compositeLayerPixelsOnto(dst, docW, docH, groupBuf, 0, 0, docW, docH, {
+                const opts = {
                     opacity: layer.opacity,
-                    blendMode: layer.blendMode,
+                    blendMode: layer.blendMode === PASS_THROUGH ? 'normal' : layer.blendMode,
                     mask: layer.mask,
                     clipAlpha,
-                });
+                };
+                if (LayerStyles().has(layer)) {
+                    compositeStyled(dst, docW, docH, { styles: layer.styles, mask: layer.mask, pixels: groupBuf, x: 0, y: 0, width: docW, height: docH }, opts);
+                } else compositeLayerPixelsOnto(dst, docW, docH, groupBuf, 0, 0, docW, docH, opts);
                 if (!layer.clipToBelow && clippedAbove(i)) {
                     baseClipAlpha = new Uint8Array(docW * docH);
                     for (let p = 0; p < docW * docH; p++) baseClipAlpha[p] = groupBuf[p * 4 + 3];
@@ -883,12 +921,9 @@
                 if (layer.type === 'text' && !layer.pixels) rasterizeTextLayerInPlace(layer);
                 if (layer.type === 'shape' && !layer.pixels) rasterizeShapeLayerInPlace(layer);
                 if (!layer.pixels) continue;
-                compositeLayerPixelsOnto(dst, docW, docH, layer.pixels, layer.x || 0, layer.y || 0, layer.width, layer.height, {
-                    opacity: layer.opacity,
-                    blendMode: layer.blendMode,
-                    mask: layer.mask,
-                    clipAlpha,
-                });
+                const opts = { opacity: layer.opacity, blendMode: layer.blendMode, mask: layer.mask, clipAlpha };
+                if (LayerStyles().has(layer)) compositeStyled(dst, docW, docH, layer, opts);
+                else compositeLayerPixelsOnto(dst, docW, docH, layer.pixels, layer.x || 0, layer.y || 0, layer.width, layer.height, opts);
                 if (!layer.clipToBelow && clippedAbove(i)) {
                     baseClipAlpha = computeLayerDocAlpha(layer, docW, docH);
                     baseLayerBuffer = new Uint8ClampedArray(dst);
@@ -900,6 +935,7 @@
 
     return {
         BLEND_MODES,
+        PASS_THROUGH,
         nextLayerId,
         reserveLayerId,
         blendChannel,
