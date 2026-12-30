@@ -179,7 +179,7 @@ function registerIpc() {
     ipcMain.handle('photo:choose', async () => {
         const result = await dialog.showOpenDialog({
             properties: ['openFile'],
-            filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif', 'avif', 'tif', 'tiff'] }],
+            filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] }], // what Chromium can draw
         });
         return result.canceled ? null : result.filePaths[0];
     });
