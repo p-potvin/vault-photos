@@ -3,6 +3,7 @@
 /** Selections, clipboard and moving, driven with the mouse and keyboard in the real app (mock gateway, own profile). */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { openEditor } = require('./helpers/editor-app');
 const AxeBuilder = require('@axe-core/playwright').default;
 

@@ -49,8 +49,12 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 .rail-btn--primary, .rail-btn--primary:hover { color: var(--vwnr-accent-on); }
 .rail-btn--primary::before { background: var(--vwnr-accent-fill); }
 .rail-btn--primary:hover::before { background: var(--vwnr-accent-fill-hover); }
-.rail-btn--chip { width: 36px; font: 600 10px var(--vwnr-font-ui); }
-.rail-btn--chip::before { border: 1px solid var(--vwnr-line-2); inset: 6px 1px; }
+.vp-tip {
+  position: fixed; inset: auto; margin: 0; padding: 4px 8px; max-width: 320px; pointer-events: none; overflow-wrap: anywhere;
+  border: 1px solid var(--vwnr-line-2); border-radius: var(--vwnr-radius-sm); box-shadow: var(--vwnr-shadow);
+  background: var(--vwnr-surface); color: var(--vwnr-text); font: 500 var(--vwnr-text-sm)/1.35 var(--vwnr-font-ui);
+}
+.vp-tip kbd { margin-left: 8px; padding: 0 4px; border-radius: 3px; background: var(--vwnr-surface-3); color: var(--vwnr-muted); font: 500 var(--vwnr-text-xs) var(--vwnr-font-mono); }
 .rail-divider { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--vwnr-line-2); }
 
 .app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -110,9 +114,9 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
   background: var(--vwnr-surface); color: var(--vwnr-text); font: 13px var(--vwnr-font-ui); box-shadow: var(--vwnr-shadow);
 }
 
-/* Options dock (0.7.0): the active tool's settings in a 240px panel beside the tool column, full height. */
+/* Options dock (0.7.0): the active tool's settings in a panel beside the tool column, full height. */
 .editor-dock {
-  flex: 0 0 240px; width: 240px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
   background: var(--vwnr-bg); border-right: 1px solid var(--vwnr-line);
 }
 .editor-dock__title { margin: 2px 0 4px; font-size: var(--vwnr-text-md); }
@@ -141,7 +145,7 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 .editor-history button:hover { background: var(--vwnr-surface-2); }
 .editor-history button[aria-current="step"] { background: var(--vwnr-surface-3); font-weight: 600; }
 .editor-history .is-future button { color: var(--vwnr-faint); }
-.editor-panels-hidden .editor-dock, .editor-panels-hidden .editor-side { display: none; }
+.editor-dock[hidden], .editor-panels-hidden .editor-side { display: none; }
 .editor-options { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .editor-options:not(:has(> :not([hidden]):not(:empty))) { display: none; }
 #photo-editor-tool-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -162,7 +166,7 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
   transition: background var(--vwnr-fast) var(--vwnr-ease);
 }
 .editor-panel #photo-editor-tool-options button:hover, #photo-editor-adjustments :is(.pe-filter-btn, .pe-reset-btn):hover { background: var(--vwnr-surface-3); }
-#photo-editor-adjustments { flex-direction: column; align-items: stretch; gap: 0; }
+#photo-editor-adjustments, #photo-editor-effects { flex-direction: column; align-items: stretch; gap: 0; }
 #photo-editor-adjustments[style*="flex"] { display: flex; }
 .pe-filter-row { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
 #photo-editor-adjustments .pe-filter-btn.is-on { background: var(--vwnr-accent-softer); border-color: var(--vwnr-accent-soft); color: var(--vwnr-accent-text); }

@@ -35,6 +35,14 @@
         return row(host, text, input);
     }
 
+    function color(host, text, { label = text, value, set }) {
+        const input = document.createElement('input');
+        Object.assign(input, { type: 'color', value });
+        input.setAttribute('aria-label', label);
+        input.addEventListener('input', () => set(input.value));
+        return row(host, text, input);
+    }
+
     function checkbox(host, text, { value, set }) {
         const input = document.createElement('input');
         input.type = 'checkbox';
@@ -81,5 +89,5 @@
         return p;
     }
 
-    VE.Panel = { slider, number, checkbox, select, buttons, note };
+    VE.Panel = { slider, number, color, checkbox, select, buttons, note };
 })(window);

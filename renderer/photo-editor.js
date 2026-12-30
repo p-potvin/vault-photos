@@ -657,6 +657,7 @@
     }
 
     function showModePanel() {
+        showDock(true);
         el('photo-editor-tool-name').textContent = mode.name;
         el('photo-editor-tool-hint').textContent = mode.hint;
         for (const id of ['photo-editor-adjustments', 'photo-editor-effects', 'photo-editor-ai']) el(id).style.display = 'none';
@@ -1159,25 +1160,22 @@
         renderOverlay();
     }
 
-    function fitImageToScreen() {
-        const c = getCanvas();
-        if (!c || !doc) return;
-        const container = c.parentElement;
-        if (!container) return;
+    function fitZoom() {
+        const rect = getCanvas().parentElement.getBoundingClientRect();
+        return Math.min(Math.max(150, rect.width - 16) / doc.width, Math.max(150, rect.height - 16) / doc.height, 1);
+    }
 
-        const rect = container.getBoundingClientRect();
-        const availW = Math.max(150, rect.width - 16);
-        const availH = Math.max(150, rect.height - 16);
-        const fitZoom = Math.min(availW / doc.width, availH / doc.height, 1);
+    function fitImageToScreen() {
+        if (!getCanvas()?.parentElement || !doc) return;
 
         viewRevision++;
-        zoom = fitZoom;
+        zoom = fitZoom();
         panOffset = { x: 0, y: 0 };
 
         const zoomInput = el('photo-editor-zoom');
         const zoomVal = el('photo-editor-zoom-val');
-        if (zoomInput) zoomInput.value = String(fitZoom);
-        if (zoomVal) zoomVal.textContent = Math.round(fitZoom * 100) + '%';
+        if (zoomInput) zoomInput.value = String(zoom);
+        if (zoomVal) zoomVal.textContent = Math.round(zoom * 100) + '%';
 
         applyCanvasTransform();
     }
@@ -1194,43 +1192,19 @@
 
     function showCropControls() {
         setToolOptions('');
-        const host = toolOptionsHost();
-        if (!host) return;
-        const hint = document.createElement('span');
-        hint.textContent = 'Drag on the image to select';
-        const apply = document.createElement('button');
-        apply.type = 'button';
-        apply.textContent = 'Apply Crop';
-        apply.addEventListener('click', applyCrop);
-        const cancel = document.createElement('button');
-        cancel.type = 'button';
-        cancel.textContent = 'Cancel';
-        cancel.addEventListener('click', () => { dragStart = dragCur = null; renderOverlay(); setActiveTool('move'); });
-        host.append(hint, apply, cancel);
+        Panel.buttons(toolOptionsHost(), [
+            ['Apply Crop', applyCrop, { accent: true }],
+            ['Cancel', () => { dragStart = dragCur = null; renderOverlay(); setActiveTool('move'); }],
+        ]);
     }
 
-    function showBrushControls(label) {
+    /** Colour and size for the tools that draw; `label` names the size. */
+    function showBrushControls(label, max = 80) {
         setToolOptions('');
         const host = toolOptionsHost();
-        if (!host) return;
-        const hint = document.createElement('span');
-        hint.textContent = label;
-        const color = document.createElement('input');
-        color.type = 'color';
-        color.value = brushColor;
-        color.setAttribute('aria-label', 'Brush color');
-        color.addEventListener('input', e => { brushColor = e.target.value; });
-        const size = document.createElement('input');
-        size.type = 'range';
-        size.min = '1'; size.max = '80'; size.value = String(brushSize);
-        size.setAttribute('aria-label', 'Brush size');
-        size.addEventListener('input', e => { brushSize = parseInt(e.target.value, 10); });
-        const back = document.createElement('input');
-        back.type = 'color';
-        back.value = bgColor;
-        back.setAttribute('aria-label', 'Background color');
-        back.addEventListener('input', e => { bgColor = e.target.value; });
-        host.append(hint, color, back, size);
+        Panel.color(host, 'Color', { label: 'Brush color', value: brushColor, set: v => { brushColor = v; } });
+        Panel.color(host, 'Background', { label: 'Background color', value: bgColor, set: v => { bgColor = v; } });
+        Panel.slider(host, label, { label: 'Brush size', min: 1, max, value: brushSize, set: v => { brushSize = v; } });
     }
 
     function showSelectControls() {
@@ -1324,25 +1298,14 @@
         const host = toolOptionsHost();
         if (!host) return;
 
-        const modeSel = document.createElement('select');
-        modeSel.setAttribute('aria-label', 'Retouch tool');
-        for (const [val, lbl] of [
-            ['eraser', 'Eraser'], ['heal', 'Spot heal'], ['clone', 'Clone stamp'],
-            ['dodge', 'Dodge'], ['burn', 'Burn'], ['sponge', 'Sponge'],
-            ['smudge', 'Smudge'], ['redeye', 'Red-eye'], ['gradient', 'Gradient'],
-        ]) {
-            modeSel.add(new Option(lbl, val));
-        }
-        modeSel.value = retouchMode;
-        modeSel.addEventListener('change', () => { retouchMode = modeSel.value; });
-
-        const size = document.createElement('input');
-        size.type = 'range';
-        size.min = '2'; size.max = '80'; size.value = String(brushSize);
-        size.setAttribute('aria-label', 'Retouch size');
-        size.addEventListener('input', () => { brushSize = parseInt(size.value, 10); });
-
-        host.append(modeSel, size);
+        Panel.select(host, 'Tool', {
+            label: 'Retouch tool', value: retouchMode, set: v => { retouchMode = v; },
+            options: [
+                ['eraser', 'Eraser'], ['heal', 'Spot heal'], ['clone', 'Clone stamp'], ['dodge', 'Dodge'], ['burn', 'Burn'],
+                ['sponge', 'Sponge'], ['smudge', 'Smudge'], ['redeye', 'Red-eye'], ['gradient', 'Gradient'],
+            ],
+        });
+        Panel.slider(host, 'Size', { label: 'Retouch size', min: 2, max: 80, value: brushSize, set: v => { brushSize = v; } });
     }
 
     // ── Crop, Text, Arrow ───────────────────────────────────────────────────
@@ -2050,14 +2013,32 @@
     }
 
     // ── Tool Switching ──────────────────────────────────────────────────────
+    const TOOLS_WITHOUT_OPTIONS = ['move', 'move-layer'];
+
+    /** The options column is there only while the tool, or a mode, has options. The photo keeps its place on screen. */
+    function showDock(show) {
+        const dock = el('photo-editor-panel');
+        if (dock.hidden === !show) return;
+        const viewport = getCanvas().parentElement;
+        const middle = () => { const r = viewport.getBoundingClientRect(); return r.left + r.width / 2; };
+        const fitted = !!doc && !panOffset.x && !panOffset.y && zoom === fitZoom();
+        const before = middle();
+        dock.hidden = !show;
+        if (!doc) return;
+        if (fitted) { fitImageToScreen(); return; }
+        panOffset.x += before - middle();
+        applyCanvasTransform();
+    }
+
     function setPanelsHidden(hidden) {
         const modal = el('photo-editor-modal');
         const button = el('photo-editor-panels');
         if (modal) modal.classList.toggle('editor-panels-hidden', hidden);
         if (button) {
             button.setAttribute('aria-pressed', String(hidden));
-            button.title = hidden ? 'Show panels (\\)' : 'Hide panels (\\)';
-            button.setAttribute('aria-label', hidden ? 'Show panels' : 'Hide panels');
+            const label = hidden ? 'Show layers and history' : 'Hide layers and history';
+            button.title = `${label} (\\)`;
+            button.setAttribute('aria-label', label);
         }
         if (window.appSettings && window.appSettings.editorPanelsHidden !== hidden) {
             window.appSettings.editorPanelsHidden = hidden;
@@ -2155,11 +2136,12 @@
         if (tool === 'crop') showCropControls();
         else if (tool === 'select') showSelectControls();
         else if (tool === 'retouch') showRetouchControls();
-        else if (tool === 'draw') showBrushControls('Brush');
-        else if (tool === 'markup') showBrushControls('Arrow');
-        else if (tool === 'text') showBrushControls('Text color/size');
+        else if (tool === 'draw') showBrushControls('Size');
+        else if (tool === 'markup') showBrushControls('Line');
+        else if (tool === 'text') showBrushControls('Text size');
         else if (tool === 'pen') refreshPenPanel();
         else setToolOptions('');
+        showDock(!TOOLS_WITHOUT_OPTIONS.includes(tool));
         renderSavedList();
         renderOverlay();
     }

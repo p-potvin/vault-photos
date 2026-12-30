@@ -2,8 +2,8 @@
    Strictly uses --vwnr-* theme tokens and compact control metrics (no raw hex colours, no data: URLs). */
 
 .editor-dock {
-  flex: 0 0 264px;
-  width: 264px;
+  flex: 0 0 232px;
+  width: 232px;
   padding: 6px 10px 12px;
 }
 
@@ -150,7 +150,7 @@
 }
 
 .pe-control-row input[type="range"] {
-  width: 112px;
+  width: 104px;
   min-height: 20px;
 }
 

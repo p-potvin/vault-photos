@@ -106,6 +106,16 @@
             font-size: var(--vwnr-text-sm); font-weight: 600;
         }
         .iv-stats { font: var(--vwnr-text-xs) var(--vwnr-font-mono); color: var(--vwnr-muted); }
+        /* names on the faces: beside the zoomed wrapper, not in it, so lines and text keep one size; placeFaces lays it over
+           the picture and it moves in step with the wrapper */
+        .iv-faces { position: absolute; z-index: 2; pointer-events: none; transition: left .1s ease-out, top .1s ease-out, width .1s ease-out, height .1s ease-out; }
+        .iv-image-wrapper.is-panning + .iv-faces { transition: none; }
+        .iv-face { position: absolute; box-sizing: border-box; border: 2px solid var(--vwnr-accent); border-radius: 4px; box-shadow: 0 0 0 1px rgb(255 255 255 / .75); }
+        .iv-face.is-unknown { border-style: dashed; border-color: var(--vwnr-muted); }
+        .iv-face span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px);
+            padding: 2px 8px; border-radius: var(--vwnr-radius); background: var(--vwnr-accent-fill); color: var(--vwnr-accent-on);
+            font: 600 var(--vwnr-text-sm) var(--vwnr-font-ui); white-space: nowrap; }
+        .iv-face.is-unknown span { background: var(--vwnr-surface); color: var(--vwnr-text); box-shadow: 0 0 0 1px var(--vwnr-line-2); }
         #iv-recognition-status:empty { display: none; }
         #iv-recognition-status { color: var(--vwnr-text); font: var(--vwnr-text-sm) var(--vwnr-font-ui); }
 
@@ -113,7 +123,7 @@
             box-sizing: border-box; overflow-y: auto; background: var(--vwnr-bg); border-left: 1px solid var(--vwnr-line);
             transform: translateX(100%); visibility: hidden; transition: transform var(--vwnr-base) var(--vwnr-ease), visibility var(--vwnr-base); }
         .iv-info.is-open { transform: none; visibility: visible; }
-        @media (prefers-reduced-motion: reduce) { .iv-info, .iv-chrome, .iv-image-wrapper { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .iv-info, .iv-chrome, .iv-image-wrapper, .iv-faces { transition: none; } }
         `;
     document.head.appendChild(styleEl);
 
@@ -133,6 +143,7 @@
                 <div class="iv-image-wrapper" id="iv-img-wrapper">
                     <img class="iv-image" id="iv-img-element" alt="Viewer Content" />
                 </div>
+                <div class="iv-faces" id="iv-faces"></div>
                 <button class="iv-nav-btn iv-prev-btn iv-chrome" id="iv-btn-prev" title="Previous (Left arrow)" aria-label="Previous image"><svg viewBox="0 0 20 20" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"/></svg></button>
                 <button class="iv-nav-btn iv-next-btn iv-chrome" id="iv-btn-next" title="Next (Right arrow)" aria-label="Next image"><svg viewBox="0 0 20 20" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5L13 10l-5.5 5.5"/></svg></button>
                 <aside class="iv-info" id="iv-info" aria-label="Photo details" inert><div id="iv-info-content"></div></aside>
@@ -153,7 +164,6 @@
                 <button class="iv-tool-btn" id="iv-similar">More like this</button>
                 <h4>Recognize people</h4>
                 <select id="iv-gallery" aria-label="Recognition gallery">
-                    <option value="">Choose gallery</option>
                     <option value="amd">People</option>
                     <option value="gallery">Performers</option>
                     <option value="celebrities">Celebrities</option>
@@ -235,10 +245,22 @@
             indicator.style.display = 'block';
         });
         viewport.addEventListener('pointerleave', () => { indicator.style.display = 'none'; });
+        // the gallery picked last is the one offered next time; People until then
+        gallerySelect.addEventListener('change', () => {
+            window.appSettings.recognizeGallery = gallerySelect.value;
+            window.electronAPI.saveSettings(window.appSettings).catch(error => window.showToast(error.message));
+            const item = imagesInGrid[currentImageIndex]?.item;
+            if (item) item.recognizedFaces = null;
+            showFaces(null);
+        });
+        const resized = new ResizeObserver(placeFaces);
+        resized.observe(img);
+        resized.observe(wrapper);
         recognition.addEventListener('click', async () => {
             const item = imagesInGrid[currentImageIndex]?.item;
-            const gallery = item?.selectedPerson?.gallery || gallerySelect.value;
-            if (!gallery) { recognitionStatus.textContent = 'Choose a gallery first.'; return; }
+            const gallery = gallerySelect.value;
+            if (!item || !gallery) return;
+            if (item.recognizedFaces) { item.recognizedFaces = null; showFaces(null); renderViewerInfo(); return; }
             const revision = loadRevision;
             recognition.disabled = true;
             recognitionStatus.textContent = 'Recognizing people…';
@@ -253,13 +275,15 @@
                 if (!blob) throw new Error('Could not prepare photo for recognition');
                 const result = await window.electronAPI.recognize(gallery, new Uint8Array(await blob.arrayBuffer()));
                 if (revision !== loadRevision) return;
-                const boxes = (result.faces || []).filter(face => face.best?.match &&
-                    (!item.selectedPerson || face.best.identity === item.selectedPerson.name)).map(face =>
-                        window.PhotoFraming.mapBox(face.bbox, { width: canvas.width, height: canvas.height },
-                            { width: img.naturalWidth, height: img.naturalHeight }));
-                item.recognizedBoxes = boxes;
-                recognitionStatus.textContent = boxes.length ? `${boxes.length} people recognized.` : 'No people recognized.';
-                if (boxes.length) frameBoxes(boxes);
+                item.recognizedFaces = (result.faces || []).map(face => ({
+                    // shares of the picture, so they hold at any size
+                    box: face.bbox.map((value, i) => value / (i % 2 ? canvas.height : canvas.width)),
+                    name: face.best?.match ? face.best.name || face.best.identity : '',
+                }));
+                showFaces(item.recognizedFaces);
+                renderViewerInfo();
+                if (item.recognizedFaces.length) { setMoreOpen(false); moreBtn.focus(); }
+                else item.recognizedFaces = null;           // nothing to hide: the button looks again
             } catch (error) {
                 if (revision === loadRevision) recognitionStatus.textContent = `Recognition failed: ${error.message}. Retry.`;
             } finally { recognition.disabled = false; }
@@ -474,6 +498,7 @@
         if (!wrapper || !img) return;
 
         wrapper.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+        placeFaces();
 
         if (stats) {
             const nw = img.naturalWidth || 0;
@@ -482,6 +507,41 @@
                 ? `Dimensions : ${nw} × ${nh} | Zoom : ${Math.round(scale * 100)} % | Image ${currentImageIndex + 1} sur ${imagesInGrid.length}`
                 : `Image size: ${nw}x${nh} | Zoom: ${Math.round(scale * 100)}% | Image ${currentImageIndex + 1} of ${imagesInGrid.length}`;
         }
+    }
+
+    /** Who was recognised, on their faces and in the caption; `null` takes the names away. */
+    function showFaces(faces) {
+        const layer = el('iv-faces');
+        layer.replaceChildren(...(faces || []).map(face => {
+            const box = document.createElement('div');
+            box.className = face.name ? 'iv-face' : 'iv-face is-unknown';
+            const [x1, y1, x2, y2] = face.box.map(value => `${value * 100}%`);
+            Object.assign(box.style, { left: x1, top: y1, width: `calc(${x2} - ${x1})`, height: `calc(${y2} - ${y1})` });
+            const label = document.createElement('span');
+            label.textContent = face.name || 'Unknown';
+            box.append(label);
+            return box;
+        }));
+        placeFaces();
+        el('iv-recognize').textContent = faces?.length ? 'Hide names' : 'Recognize people';
+        const names = [...new Set((faces || []).map(face => face.name).filter(Boolean))];
+        const unknown = (faces || []).filter(face => !face.name).length;
+        el('iv-recognition-status').textContent = !faces ? '' : !faces.length ? 'No faces found.'
+            : names.length ? `Recognized: ${names.join(', ')}${unknown ? ` + ${unknown} unknown` : ''}`
+            : `${unknown} faces, nobody known in this gallery.`;
+    }
+    /** Lays the names' layer over the picture, which sits in the middle of its wrapper and is scaled around it. */
+    function placeFaces() {
+        const img = el('iv-img-element');
+        const layer = el('iv-faces');
+        if (!img || !layer) return;
+        const wrapper = el('iv-img-wrapper');
+        const width = img.offsetWidth * scale, height = img.offsetHeight * scale;
+        Object.assign(layer.style, {
+            left: `${wrapper.offsetLeft + wrapper.offsetWidth / 2 + translateX - width / 2}px`,
+            top: `${wrapper.offsetTop + wrapper.offsetHeight / 2 + translateY - height / 2}px`,
+            width: `${width}px`, height: `${height}px`,
+        });
     }
 
     function adjustZoom(delta) {
@@ -559,6 +619,7 @@
         }
         if (revision !== loadRevision) return;
         const names = [...new Set((d.people || []).map(p => p.name || (p.identity_id ? `#${p.identity_id}` : '')).filter(Boolean))];
+        for (const face of item.recognizedFaces || []) if (face.name && !names.includes(face.name)) names.push(face.name);
         if (!names.length && item.selectedPerson?.name) names.push(item.selectedPerson.name);
         box.innerHTML = `${head}${window.photoInfoRows(d)}
             <div class="pl-info__head">People</div>
@@ -615,8 +676,10 @@
         if (!img || !filename) return;
 
         filename.innerText = item.name || 'image';
-        el('iv-gallery').value = item.selectedPerson?.gallery || '';
-        el('iv-recognition-status').textContent = '';
+        const wanted = item.selectedPerson?.gallery || window.appSettings.recognizeGallery || 'amd';
+        const gallery = el('iv-gallery');
+        gallery.value = window.photosSfw() ? 'celebrities' : wanted;     // SFW offers only this one
+        showFaces(null);
         clearAiVisuals();
 
         img.style.opacity = '0';
@@ -633,6 +696,7 @@
         img.onload = async () => {
             img.style.opacity = '1';
             resetView();
+            if (item.recognizedFaces) { showFaces(item.recognizedFaces); return; }
             const initialView = viewRevision;
             try {
                 const boxes = await window.photoBoxes(item);

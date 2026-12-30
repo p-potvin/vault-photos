@@ -49,7 +49,7 @@
         Location: 'Lieu', Content: 'Contenu', 'NSFW shows everything.': 'NSFW affiche tout.',
         'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.':
             'SFW n’affiche que les photos marquées sûres et masque les galeries Personnes et Interprètes. Les nouvelles photos apparaissent une fois traitées par le marquage quotidien.',
-        'Content: SFW': 'Contenu : SFW', 'Content: NSFW': 'Contenu : NSFW', 'Photo details': 'Détails de la photo',
+        'Photo details': 'Détails de la photo',
         'Catalog offline: file date only.': 'Catalogue hors ligne : date du fichier seulement.',
         'Catalog offline: filters need the catalog; showing the folders on disk, by file date.':
             'Catalogue hors ligne : les filtres nécessitent le catalogue; dossiers locaux, par date de fichier.',
@@ -70,8 +70,7 @@
         'Photo editor': 'Éditeur de photos', 'Save copy': 'Enregistrer une copie', Close: 'Fermer',
         Layers: 'Calques', History: 'Historique', Photo: 'Photo', Open: 'Ouverture', Edit: 'Modification', Flatten: 'Aplatir',
         'Reset adjustments': 'Réinitialiser les réglages', 'Layers and history': 'Calques et historique',
-        'Hide panels': 'Masquer les panneaux', 'Show panels': 'Afficher les panneaux',
-        'Hide panels (\\)': 'Masquer les panneaux (\\)', 'Show panels (\\)': 'Afficher les panneaux (\\)',
+        'Hide layers and history': 'Masquer les calques et l’historique', 'Show layers and history': 'Afficher les calques et l’historique',
         'Drag to move around the photo. Scroll to zoom.': 'Glissez pour vous déplacer dans la photo. Défilez pour zoomer.',
         'Drag over the photo to choose the area to keep.': 'Glissez sur la photo pour choisir la zone à garder.',
         'Paint on the photo.': 'Peignez sur la photo.', 'Drag to draw an arrow.': 'Glissez pour tracer une flèche.',
@@ -89,9 +88,9 @@
         'Type text, then Enter': 'Saisissez le texte, puis Entrée',
         'Zoom In': 'Agrandir', 'Zoom Out': 'Réduire', Slideshow: 'Diaporama', 'Edit Photo': 'Modifier la photo',
         'AI Core': 'Moteur IA', 'Super-Res': 'Super-résolution',
-        'Choose gallery': 'Choisir une galerie', 'Recognize people': 'Reconnaître les personnes',
-        'Choose a gallery first.': 'Choisissez d’abord une galerie.', 'Recognizing people…': 'Reconnaissance des personnes…',
-        'No people recognized.': 'Aucune personne reconnue.', 'Nothing to undo': 'Rien à annuler',
+        'Recognize people': 'Reconnaître les personnes',
+        'Hide names': 'Masquer les noms', 'No faces found.': 'Aucun visage trouvé.', 'Unknown': 'Inconnu', 'Recognizing people…': 'Reconnaissance des personnes…',
+        'Nothing to undo': 'Rien à annuler',
         'Selection too small': 'Sélection trop petite', Cropped: 'Photo recadrée',
         'Text added': 'Texte ajouté', 'Arrow added': 'Flèche ajoutée',
         'Failed to load image file': 'Impossible de charger le fichier image',
@@ -124,7 +123,7 @@
         Select: 'Sélectionner', Effects: 'Effets', Retouch: 'Retoucher', 'AI Vision': 'Vision IA',
         'Document actions': 'Actions du document', 'Layer actions': 'Actions du calque',
         New: 'Nouveau', 'Import layer': 'Importer un calque', Resize: 'Redimensionner', Canvas: 'Canevas',
-        Color: 'Couleur', Export: 'Exporter', Project: 'Projet', Compare: 'Comparer', Grid: 'Grille', Rulers: 'Règles',
+        Color: 'Couleur', Background: 'Arrière-plan', Line: 'Trait', Tool: 'Outil', 'Text size': 'Taille du texte', Export: 'Exporter', Project: 'Projet', Compare: 'Comparer', Grid: 'Grille', Rulers: 'Règles',
         Histogram: 'Histogramme', 'Auto Enhance': 'Amélioration auto', 'Load LUT': 'Charger une LUT',
         'Preset intensity': 'Intensité du style', Looks: 'Styles', 'Color & Tone': 'Couleur et tonalité',
         Whites: 'Blancs', Blacks: 'Noirs', Gamma: 'Gamma', Luminosity: 'Luminosité', Tint: 'Teinte',
@@ -255,8 +254,10 @@
         if (fixed) return fixed;
         const selected = /^(\d+) selected$/.exec(value);
         if (selected) return `${selected[1]} sélectionné(s)`;
-        const recognized = /^(\d+) people recognized\.$/.exec(value);
-        if (recognized) return `${recognized[1]} personne(s) reconnue(s).`;
+        const recognized = /^Recognized: (.+?)(?: \+ (\d+) unknown)?$/.exec(value);
+        if (recognized) return `Reconnu : ${recognized[1]}${recognized[2] ? ` + ${recognized[2]} inconnu(s)` : ''}`;
+        const nobody = /^(\d+) faces, nobody known in this gallery\.$/.exec(value);
+        if (nobody) return `${nobody[1]} visage(s), personne de connu dans cette galerie.`;
         const shortcut = /^(.+?) \(([^)]+)\)$/.exec(value);
         if (shortcut && qc[shortcut[1]]) return `${qc[shortcut[1]]} (${shortcut[2]})`;
         const deleteAlbum = /^Delete album "(.+)"\? Photos remain on disk\.$/.exec(value);
@@ -299,7 +300,7 @@
     }
 
     function skip(element) {
-        if (!element || element.closest('script, style, .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, #font-select')) return true;
+        if (!element || element.closest('script, style, .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, .iv-face:not(.is-unknown), #font-select')) return true;
         if (element.id === 'pl-title' && ['person', 'album', 'folder'].includes(window.photosLibraryState?.view)) return true;
         const side = element.closest('.pl-side__item');
         return !!side && !['library', 'places', 'people', 'hidden'].includes(side.dataset.key);
