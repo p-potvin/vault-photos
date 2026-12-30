@@ -13,7 +13,9 @@
 "Vision service" = "Service Vision";
 "Save and check" = "Enregistrer et vérifier";
 "Your PC" = "Ton PC";
-"Both are reached over Tailscale, on ports 8750 and 7717: your tailnet's access rules must allow them. The Vision service only takes pictures from other devices and gives no access to the PC's files." = "Les deux passent par Tailscale, sur les ports 8750 et 7717 : les règles d'accès de ton tailnet doivent les autoriser. Le service Vision n'accepte que des images des autres appareils et ne donne aucun accès aux fichiers du PC.";
+"Show the PC's library" = "Afficher la photothèque du PC";
+"The app shows the photos on this iPhone. With the PC's library on, its photos, people, places and search show too; the PC gives them to its owner's devices only. The Vision service does the heavy edits: it only takes pictures and gives no access to the PC's files. Both are reached over Tailscale, on ports 8750 and 7717." = "L'app affiche les photos de cet iPhone. Avec la photothèque du PC, ses photos, personnes, lieux et recherche s'affichent aussi; le PC ne les donne qu'aux appareils de son propriétaire. Le service Vision fait les retouches lourdes : il n'accepte que des images et ne donne aucun accès aux fichiers du PC. Les deux passent par Tailscale, sur les ports 8750 et 7717.";
+"These photos are only for their owner's devices" = "Ces photos sont réservées aux appareils de leur propriétaire";
 "SFW only" = "SFW seulement";
 "Shows only photos from the PC that its tagger marked safe, and hides the NSFW people galleries. Photos on this iPhone are not tagged and always show." = "Montre seulement les photos du PC marquées sans risque et cache les galeries de personnes NSFW. Les photos de cet iPhone ne sont pas étiquetées et s'affichent toujours.";
 "Display" = "Affichage";
@@ -485,7 +487,7 @@
 "Hidden" = "Masquées";
 "Albums" = "Albums";
 "New album" = "Nouvel album";
-"Albums you make on this iPhone appear here. They can hold photos from the PC and from the iPhone." = "Les albums créés sur cet iPhone apparaissent ici. Ils peuvent contenir des photos du PC et de l'iPhone.";
+"Albums you make on this iPhone appear here." = "Les albums créés sur cet iPhone apparaissent ici.";
 "Projects" = "Projets";
 "Open a file" = "Ouvrir un fichier";
 "Edits saved with their layers appear here. Vault Photos projects and Photoshop files can be opened too." = "Les retouches enregistrées avec leurs calques apparaissent ici. Les projets Vault Photos et les fichiers Photoshop s'ouvrent aussi.";

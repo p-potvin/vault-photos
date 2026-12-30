@@ -13,13 +13,15 @@ struct CollectionsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        link("Favourites", "heart.fill", .pink, app.personal.favorites.count) { KeptScreen(title: "Favourites", photos: app.personal.favorites) }
-                        link("People", "person.2.fill", .orange, nil) { PeopleView() }
-                        link("Places", "map.fill", .green, nil) { PlacesView() }
-                        link("Hidden", "eye.slash.fill", .gray, app.personal.hidden.count) { KeptScreen(title: "Hidden", photos: app.personal.hidden, context: .hidden) }
+                        link("Favourites", "heart.fill", .pink, app.shown(app.personal.favorites).count) { KeptScreen(title: "Favourites", photos: app.shown(app.personal.favorites)) }
+                        if app.settings.pcLibrary {
+                            link("People", "person.2.fill", .orange, nil) { PeopleView() }
+                            link("Places", "map.fill", .green, nil) { PlacesView() }
+                        }
+                        link("Hidden", "eye.slash.fill", .gray, app.shown(app.personal.hidden).count) { KeptScreen(title: "Hidden", photos: app.shown(app.personal.hidden), context: .hidden) }
                     }
                     header("Albums") { Button("New album", systemImage: "plus") { name = ""; naming = true }.labelStyle(.iconOnly).buttonStyle(.glass) }
-                    if app.personal.albums.isEmpty { Text("Albums you make on this iPhone appear here. They can hold photos from the PC and from the iPhone.").font(.subheadline).foregroundStyle(.secondary) }
+                    if app.personal.albums.isEmpty { Text("Albums you make on this iPhone appear here.").font(.subheadline).foregroundStyle(.secondary) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
                         ForEach(app.personal.albums) { album in
                             NavigationLink { AlbumScreen(id: album.id) } label: { cover(album) }.buttonStyle(.plain)
@@ -70,12 +72,12 @@ struct CollectionsView: View {
             Color.clear.aspectRatio(1, contentMode: .fit)
                 .overlay {
                     // In SFW a kept photo from the PC is checked first, on the album's own page: the cover doesn't show it unchecked
-                    if let first = album.photos.first(where: { $0.source == .phone || !app.settings.safeOnly }) { Thumbnail(photo: first) }
+                    if let first = app.shown(album.photos).first(where: { $0.source == .phone || !app.settings.safeOnly }) { Thumbnail(photo: first) }
                     else { Rectangle().fill(.quaternary); Image(systemName: "photo.stack").font(.largeTitle).foregroundStyle(.secondary) }
                 }
                 .clipShape(.rect(cornerRadius: 18))
             Text(verbatim: album.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(album.photos.count, format: .number).font(.footnote).foregroundStyle(.secondary)
+            Text(app.shown(album.photos).count, format: .number).font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -141,7 +143,7 @@ struct AlbumScreen: View {
                 }
             }
             .task(id: app.generation) {
-                let photos = album?.photos ?? []
+                let photos = app.shown(album?.photos ?? [])
                 await feed.open([AnyHashable(app.generation), AnyHashable(photos)], app.keptFeed(photos))
             }
             .alert("Rename album", isPresented: $renaming) {

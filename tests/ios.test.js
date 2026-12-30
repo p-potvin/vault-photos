@@ -83,3 +83,17 @@ test('names put together at run time have a French one too', () => {
     assert.ok(looks.length > 10);
     for (const name of [...looks, ...bands, ...blends, ...blurs]) assert.ok(french.includes(`"${name}" = `), name);
 });
+
+test("the iPhone app shows the PC's library only when asked to", () => {
+    const model = read(app, 'App', 'AppModel.swift');
+    assert.match(model, /var pcLibrary = false/);
+    assert.match(model, /var source: PhotoRef\.Source \{ settings\.pcLibrary \? settings\.source : \.phone \}/);
+    // Screens that read the PC's library open from behind the switch only
+    const behind = { 'App/VaultPhotosApp.swift': ['SearchView()'], 'Library/CollectionsView.swift': ['PeopleView()', 'PlacesView()'], 'Viewer/ViewerView.swift': ['{ faces = photo }', '{ similar = photo }'] };
+    for (const [file, uses] of Object.entries(behind)) for (const use of uses) {
+        const text = read(app, file), at = text.indexOf(use);
+        assert.ok(at > 0, use);
+        assert.match(text.slice(Math.max(0, at - 260), at), /if (?:photo\.vwId != nil && )?app\.settings\.pcLibrary \{/, use);
+    }
+    for (const file of swift.filter(f => f !== path.join('App', 'AppModel.swift'))) assert.doesNotMatch(read(app, file).replaceAll('$app.settings.source', ''), /settings\.source/, file);
+});

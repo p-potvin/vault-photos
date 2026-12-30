@@ -1,11 +1,12 @@
 # Vault Photos for iPhone
 
-A SwiftUI app for iOS 26 (Liquid Glass) beside the desktop one: the same library, people, places and search, and an editor
-with layers. Models too heavy for a phone run in the Vision service on the PC.
+A SwiftUI app for iOS 26 (Liquid Glass) beside the desktop one: this iPhone's or iPad's own photos, and an editor with
+layers. **Settings > Show the PC's library** (off at first) adds the desktop's library, people, places and search; the
+gateway gives them only to its owner's devices (tailnet names in `clopeux-*`), others get 403. Models too heavy for a phone run in the Vision service on the PC.
 
 ## Setting up
 
-1. **Gateway**: `http://100.71.101.21:8750` (vault-raggae), reached over Tailscale. It is the default in Settings.
+1. **Gateway**, only for the PC's library: `http://100.71.101.21:8750` (vault-raggae), reached over Tailscale. It is the default in Settings.
 2. **Vision**: `http://100.71.101.21:7717`, also the default (Vision 0.3.0 or later). The runnable "Vision Server" on the
    PC keeps it running, and your tailnet's access rules must let the phone reach port 7717. Other devices can only send
    pictures: it refuses paths of files on the PC. Vision has no login, so every device those rules let through can use

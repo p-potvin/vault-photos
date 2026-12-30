@@ -81,8 +81,8 @@ struct ViewerView: View {
                 Menu("More", systemImage: "ellipsis") {
                     if let photo {
                         Button("Slideshow", systemImage: "play.rectangle") { bars = false; playing = true }
-                        Button("Who is in this photo?", systemImage: "person.crop.square.badge.magnifyingglass") { faces = photo }
-                        if photo.vwId != nil { Button("More like this", systemImage: "sparkles.rectangle.stack") { similar = photo } }
+                        if app.settings.pcLibrary { Button("Who is in this photo?", systemImage: "person.crop.square.badge.magnifyingglass") { faces = photo } }
+                        if photo.vwId != nil && app.settings.pcLibrary { Button("More like this", systemImage: "sparkles.rectangle.stack") { similar = photo } }
                         if photo.isLive && photo.source == .phone { Button("Play Live Photo", systemImage: "livephoto.play") { moving = photo.key } }
                         if photo.source == .pc { Button("Save to this iPhone", systemImage: "square.and.arrow.down") { save(photo) } }
                         Divider()
