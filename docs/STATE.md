@@ -13,6 +13,10 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **iPhone app 0.4.0** (Wed 30 Dec, michael; not built yet): it shows the device's own photos only. The PC's library, people, places,
+  search and the SFW switch appear with Settings > Show the PC's library, off at first, also after an update from 0.3.0. Kept PC
+  photos in favourites and albums stay in the file and show again with it. The gateway (vault-raggae 0.87.0) answers 403 on
+  `/v1/photos/*` and on pictures of the photo folders to devices whose tailnet name is not `clopeux-*`.
 - **0.13.0** (Wed 30 Dec), michael's feedback on the desktop app, then the iPhone editor's tools on the desktop, then the
   first Photoshop features. Recognize writes names on the faces and remembers the gallery; Settings closes on a click
   outside; the SFW pill left the rail (the switch is in Settings); `renderer/tooltips.js` replaces every Windows tooltip;

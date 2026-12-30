@@ -19,16 +19,17 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    field("Photo library", $gateway, gatewayCheck)
+                    Toggle("Show the PC's library", isOn: $app.settings.pcLibrary)
+                    if app.settings.pcLibrary { field("Photo library", $gateway, gatewayCheck) }
                     field("Vision service", $vision, visionCheck)
                     Button("Save and check") { save() }
                         .disabled(gatewayCheck == .checking || visionCheck == .checking)
                 } header: { Text("Your PC") } footer: {
-                    Text("Both are reached over Tailscale, on ports 8750 and 7717: your tailnet's access rules must allow them. The Vision service only takes pictures from other devices and gives no access to the PC's files.")
+                    Text("The app shows the photos on this iPhone. With the PC's library on, its photos, people, places and search show too; the PC gives them to its owner's devices only. The Vision service does the heavy edits: it only takes pictures and gives no access to the PC's files. Both are reached over Tailscale, on ports 8750 and 7717.")
                 }
-                Section {
+                if app.settings.pcLibrary { Section {
                     Toggle("SFW only", isOn: $app.settings.safeOnly)
-                } footer: { Text("Shows only photos from the PC that its tagger marked safe, and hides the NSFW people galleries. Photos on this iPhone are not tagged and always show.") }
+                } footer: { Text("Shows only photos from the PC that its tagger marked safe, and hides the NSFW people galleries. Photos on this iPhone are not tagged and always show.") } }
                 Section("Display") {
                     Stepper("Tiles in a row: \(app.settings.columns)", value: $app.settings.columns, in: 1...9)
                     Toggle("Square tiles", isOn: $app.settings.squareTiles)
@@ -37,11 +38,11 @@ struct SettingsView: View {
                 Section {
                     Toggle("Save projects automatically", isOn: $app.settings.autosave)
                 } header: { Text("Editor") } footer: { Text("A few seconds after each change, and when you close the editor. Without it, closing asks first.") }
-                Section {
+                if app.settings.pcLibrary { Section {
                     Button("Import from the desktop app") { importing = true }
                     if let imported { Text("\(imported) photos added to your favourites, hidden photos and albums") }
                     if let importProblem { Text(verbatim: importProblem).foregroundStyle(.red) }
-                } footer: { Text("Pick the desktop app's settings.json. Its favourites, hidden photos and albums are added to this iPhone's.") }
+                } footer: { Text("Pick the desktop app's settings.json. Its favourites, hidden photos and albums are added to this iPhone's.") } }
                 Section {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
                 }
@@ -80,8 +81,9 @@ struct SettingsView: View {
     private func save() {
         app.settings.gateway = gateway
         app.settings.vision = vision
-        gatewayCheck = .checking; visionCheck = .checking
-        Task { do { _ = try await app.gateway().facets(); gatewayCheck = .ok } catch { gatewayCheck = .failed(words(for: error)) } }
+        visionCheck = .checking
+        gatewayCheck = app.settings.pcLibrary ? .checking : .none
+        if app.settings.pcLibrary { Task { do { _ = try await app.gateway().facets(); gatewayCheck = .ok } catch { gatewayCheck = .failed(words(for: error)) } } }
         Task { do { try await app.vision().health(); visionCheck = .ok } catch { visionCheck = .failed(words(for: error)) } }
     }
 }

@@ -14,31 +14,33 @@ struct LibraryView: View {
     @State private var choosing = false
 
     private struct Key: Hashable { var generation: Int; var source: PhotoRef.Source; var filter: LibraryFilter; var allowed: Bool }
-    private var key: Key { Key(generation: app.generation, source: app.settings.source, filter: filter, allowed: app.phone.allowed) }
+    private var key: Key { Key(generation: app.generation, source: app.source, filter: filter, allowed: app.phone.allowed) }
 
     var body: some View {
         @Bindable var app = app
         NavigationStack {
             Group {
-                if app.settings.source == .phone && !app.phone.allowed { permission }
+                if app.source == .phone && !app.phone.allowed { permission }
                 else if zoom == .years || zoom == .months { periodList }
                 else { PhotoGrid(feed: feed, byDay: zoom == .days, onChoosing: { choosing = $0 }) { chips } }
             }
             .navigationTitle("Library")
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                if app.settings.pcLibrary { ToolbarItem(placement: .topBarLeading) {
                     Button { app.settings.safeOnly.toggle() } label: { Label(app.settings.safeOnly ? "SFW" : "NSFW", systemImage: app.settings.safeOnly ? "checkmark.shield" : "exclamationmark.shield").labelStyle(.titleAndIcon) }
                         .tint(app.settings.safeOnly ? nil : .red)
                         .accessibilityHint("Shows or hides photos marked unsafe")
-                }
+                } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Options", systemImage: "line.3.horizontal.decrease") {
-                        Picker("Photos from", selection: $app.settings.source) {
-                            Label("PC library", systemImage: "desktopcomputer").tag(PhotoRef.Source.pc)
-                            Label("This iPhone", systemImage: "iphone").tag(PhotoRef.Source.phone)
+                        if app.settings.pcLibrary {
+                            Picker("Photos from", selection: $app.settings.source) {
+                                Label("PC library", systemImage: "desktopcomputer").tag(PhotoRef.Source.pc)
+                                Label("This iPhone", systemImage: "iphone").tag(PhotoRef.Source.phone)
+                            }
+                            Button("Filters", systemImage: "camera.filters") { showFilter = true }.disabled(app.source == .phone)
                         }
-                        Button("Filters", systemImage: "camera.filters") { showFilter = true }.disabled(app.settings.source == .phone)
                         Toggle("Square tiles", systemImage: "square.grid.3x3", isOn: $app.settings.squareTiles)
                         Button("Settings", systemImage: "gear") { showSettings = true }
                     }
@@ -49,7 +51,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showFilter) { FilterSheet(filter: $filter) }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .task(id: key) { await feed.open([AnyHashable(key), app.libraryStamp(app.settings.source)], app.libraryFeed(app.settings.source, filter)) }
+        .task(id: key) { await feed.open([AnyHashable(key), app.libraryStamp(app.source)], app.libraryFeed(app.source, filter)) }
         .task(id: "\(key.hashValue) \(zoom.rawValue)") { await loadPeriods() }
     }
 
@@ -103,7 +105,7 @@ struct LibraryView: View {
             }
             LazyVStack(spacing: 14) {
                 ForEach(periods) { period in
-                    NavigationLink { PeriodScreen(period: period.id, source: app.settings.source, filter: filter) } label: { PeriodCard(period: period, source: app.settings.source, tall: zoom == .years) }
+                    NavigationLink { PeriodScreen(period: period.id, source: app.source, filter: filter) } label: { PeriodCard(period: period, source: app.source, tall: zoom == .years) }
                         .buttonStyle(.plain)
                 }
             }
@@ -116,7 +118,7 @@ struct LibraryView: View {
         guard zoom == .years || zoom == .months else { return }
         let length = zoom == .years ? 4 : 7
         do {
-            if app.settings.source == .phone {
+            if app.source == .phone {
                 var grouped: [String: [PhotoRef]] = [:]
                 for photo in app.phone.photos() where !app.personal.isHidden(photo) { grouped[String((photo.taken.map(PhotoDate.day) ?? "").prefix(length)), default: []].append(photo) }
                 periods = grouped.map { Timeline.Period(period: $0.key, count: $0.value.count, cover: [$0.value[0].key]) }.sorted { $0.id > $1.id }

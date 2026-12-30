@@ -22,7 +22,7 @@ struct RootView: View {
         TabView(selection: $app.tab) {
             Tab("Library", systemImage: "photo.on.rectangle.angled", value: AppModel.Section.library) { LibraryView() }
             Tab("Collections", systemImage: "square.stack", value: AppModel.Section.collections) { CollectionsView() }
-            Tab(value: AppModel.Section.search, role: .search) { SearchView() }
+            if app.settings.pcLibrary { Tab(value: AppModel.Section.search, role: .search) { SearchView() } }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .onOpenURL { url in app.open(url) }

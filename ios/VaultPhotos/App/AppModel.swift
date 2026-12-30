@@ -9,6 +9,8 @@ final class AppModel {
         // The PC's private Tailscale address, as the desktop app has it
         var gateway = "http://100.71.101.21:8750"
         var vision = "http://100.71.101.21:7717"
+        /// Off: only this device's own photos show, and nothing asks the PC for its library.
+        var pcLibrary = false
         var safeOnly = true
         var columns = 3
         var squareTiles = true
@@ -23,6 +25,7 @@ final class AppModel {
             let kept = try decoder.container(keyedBy: CodingKeys.self), n = Settings()
             gateway = try kept.decodeIfPresent(String.self, forKey: .gateway) ?? n.gateway
             vision = try kept.decodeIfPresent(String.self, forKey: .vision) ?? n.vision
+            pcLibrary = try kept.decodeIfPresent(Bool.self, forKey: .pcLibrary) ?? n.pcLibrary
             safeOnly = try kept.decodeIfPresent(Bool.self, forKey: .safeOnly) ?? n.safeOnly
             columns = try kept.decodeIfPresent(Int.self, forKey: .columns) ?? n.columns
             squareTiles = try kept.decodeIfPresent(Bool.self, forKey: .squareTiles) ?? n.squareTiles
@@ -44,7 +47,21 @@ final class AppModel {
     /// The full screens open over the library, the last on top.
     var hosts: [UUID] = []
     var problem: String?
-    var settings: Settings { didSet { if settings != oldValue { settingsChanged() } } }
+    var settings: Settings {
+        didSet {
+            guard settings != oldValue else { return }
+            settingsChanged()
+            if settings.pcLibrary != oldValue.pcLibrary {
+                generation += 1
+                // Search is the PC's: its tab goes with the library
+                if !settings.pcLibrary && tab == .search { tab = .library }
+            }
+        }
+    }
+    /// Where the library's photos come from.
+    var source: PhotoRef.Source { settings.pcLibrary ? settings.source : .phone }
+    /// Favourites, hidden photos and albums may hold photos of the PC: they are kept, and shown only with its library.
+    func shown(_ photos: [PhotoRef]) -> [PhotoRef] { settings.pcLibrary ? photos : photos.filter { $0.source == .phone } }
     var personal: PersonalLibrary { didSet { if personal != oldValue { personalChanged(from: oldValue) } } }
     /// The file of favourites, hidden photos and albums is there but couldn't be read: until it can, nothing is written over it.
     private(set) var libraryLocked = false
