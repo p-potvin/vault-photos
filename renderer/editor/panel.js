@@ -9,18 +9,21 @@
         label.className = 'pe-control-row';
         const span = document.createElement('span');
         span.textContent = text;
-        label.append(span, control);
+        if (text) label.append(span);
+        else label.classList.add('pe-control-row--wide');
+        label.append(control);
         host.append(label);
         return control;
     }
 
-    function slider(host, text, { label = text, min = 0, max = 100, step = 1, value, unit = '', set, done = null }) {
+    function slider(host, text, { label = text, min = 0, max = 100, step = 1, value, unit = '', format = v => `${v}${unit}`, set, done = null }) {
         const input = document.createElement('input');
         Object.assign(input, { type: 'range', min: String(min), max: String(max), step: String(step), value: String(value) });
         input.setAttribute('aria-label', label);
         const output = document.createElement('output');
-        const show = () => { output.textContent = `${input.value}${unit}`; };
+        const show = () => { output.textContent = format(Number(input.value)); };
         show();
+        input.put = next => { input.value = String(next); show(); };
         input.addEventListener('input', () => { show(); set(Number(input.value)); });
         if (done) input.addEventListener('change', done);
         row(host, text, input).after(output);
@@ -33,6 +36,28 @@
         input.setAttribute('aria-label', label);
         input.addEventListener('change', () => { if (input.value !== '' && input.validity.valid) set(Number(input.value)); });
         return row(host, text, input);
+    }
+
+    function color(host, text, { label = text, value, set }) {
+        const input = document.createElement('input');
+        Object.assign(input, { type: 'color', value });
+        input.setAttribute('aria-label', label);
+        input.addEventListener('input', () => set(input.value));
+        return row(host, text, input);
+    }
+
+    /** A line of text, or with `lines` a box of that many. */
+    function text(host, name, { label = name, value, lines = 0, set }) {
+        const input = document.createElement(lines ? 'textarea' : 'input');
+        if (lines) input.rows = lines; else input.type = 'text';
+        input.value = value;
+        input.setAttribute('aria-label', label);
+        input.addEventListener('input', () => set(input.value));
+        // The editor's shortcuts are not for someone who is typing
+        input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); else input.blur(); });
+        const box = row(host, name, input);
+        if (lines) box.closest('.pe-control-row').classList.add('pe-control-row--tall');
+        return input;
     }
 
     function checkbox(host, text, { value, set }) {
@@ -81,5 +106,30 @@
         return p;
     }
 
-    VE.Panel = { slider, number, checkbox, select, buttons, note };
+    /** A section that opens and closes. Its content goes in `body`; `head` can hold another button. */
+    function fold(host, title, { id = title, open = false, toggled = () => {} } = {}) {
+        const section = document.createElement('section');
+        section.className = 'pe-fold';
+        section.dataset.section = id;
+        const head = document.createElement('h3');
+        head.className = 'pe-fold__head';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'pe-fold__toggle';
+        toggle.textContent = title;
+        const body = document.createElement('div');
+        body.className = 'pe-fold__body';
+        const show = () => {
+            toggle.setAttribute('aria-expanded', String(open));
+            body.hidden = !open;
+        };
+        toggle.addEventListener('click', () => { open = !open; show(); toggled(); });
+        show();
+        head.append(toggle);
+        section.append(head, body);
+        host.append(section);
+        return { body, head, toggle };
+    }
+
+    VE.Panel = { slider, number, color, text, checkbox, select, buttons, note, fold };
 })(window);

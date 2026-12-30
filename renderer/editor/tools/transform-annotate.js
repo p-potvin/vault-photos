@@ -147,18 +147,22 @@
     /**
      * Draw Crop dark mask, border handles, and Rule-of-Thirds / Golden Ratio / Grid overlay.
      */
-    function drawCropOverlay(ctx, canvasW, canvasH, rect, gridType = 'thirds', zoom = 1) {
+    function drawCropOverlay(ctx, canvasW, canvasH, rect, gridType = 'thirds', zoom = 1, turn = 0) {
         if (!ctx || !rect) return;
         const { x, y, width: w, height: h } = rect;
         const invZoom = 1 / Math.max(0.05, zoom);
 
         ctx.save();
         ctx.fillStyle = 'rgba(17, 19, 24, 0.48)';
-        // Shade 4 outer bands around crop rect without erasing existing canvas pixels
-        ctx.fillRect(0, 0, canvasW, y);
-        ctx.fillRect(0, y + h, canvasW, Math.max(0, canvasH - (y + h)));
-        ctx.fillRect(0, y, x, h);
-        ctx.fillRect(x + w, y, Math.max(0, canvasW - (x + w)), h);
+        // Shade the picture around the box without erasing existing canvas pixels
+        // `turn` is the angle the picture under the box is turned by
+        const picture = new DOMMatrix().translate(canvasW / 2, canvasH / 2).rotate((turn * 180) / Math.PI);
+        const shade = new Path2D();
+        const outline = new Path2D();
+        outline.rect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
+        shade.addPath(outline, picture);
+        shade.rect(x, y, w, h);
+        ctx.fill(shade, 'evenodd');
 
         // Outer frame
         ctx.strokeStyle = '#ffffff';
@@ -196,6 +200,10 @@
         ctx.moveTo(x + w, y + h - cornerLen); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - cornerLen, y + h);
         // SW
         ctx.moveTo(x + cornerLen, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - cornerLen);
+        // The sides
+        const half = cornerLen / 2, mx = x + w / 2, my = y + h / 2;
+        for (const side of [y, y + h]) { ctx.moveTo(mx - half, side); ctx.lineTo(mx + half, side); }
+        for (const side of [x, x + w]) { ctx.moveTo(side, my - half); ctx.lineTo(side, my + half); }
         ctx.stroke();
         ctx.restore();
     }

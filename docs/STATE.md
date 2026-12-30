@@ -4,7 +4,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `docs/state/SESSIONS.md` (newest first) or a dated file under `docs/state/`. Hard rules are in `AGENTS.md`.
 
 Owner: agents
-Last updated: Tue, 29 Dec 2026 (iPhone app 0.3.0 in `ios/`)
+Last updated: Wed, 30 Dec 2026 (desktop 0.13.0)
 
 ## Mandate
 
@@ -13,6 +13,18 @@ and People through the vault-raggae gateway and works on local folders when the 
 
 ## Live now
 
+- **0.13.0** (Wed 30 Dec), michael's feedback on the desktop app, then the iPhone editor's tools on the desktop, then the
+  first Photoshop features. Recognize writes names on the faces and remembers the gallery; Settings closes on a click
+  outside; the SFW pill left the rail (the switch is in Settings); `renderer/tooltips.js` replaces every Windows tooltip;
+  the options column shows only for tools that have options. Editor: `adjust.js` (Adjust and Effects, also for adjustment
+  layers), `ai-panel.js`, `crop.js`, `objects.js` (text and shapes stay editable), fill and shape tools, 16 retouch tools.
+  **Layers**: `layers-panel.js` (groups, drag to reorder, rename, lock, clip) and the Layer menu in `commands.js`; new
+  groups are `pass-through`. **Layer styles**: `layer-styles.js` (drop and inner shadow, glow, overlay, outline), kept in
+  `layer.styles`, an object replaced as a whole and never changed in place; saved in `.vpdoc` and as Photoshop effects in PSD.
+  The rail's 4x, Denoise and Edge detect buttons are now in the AI and Effects panels. Not on the desktop yet: text
+  recognition in pictures. Next towards Photoshop: smart objects, gradient and pattern overlays, bevel, an Image menu,
+  autosaved projects.
+  Pictures that showed as 404 were files moved into subfolders after they were indexed: vault-raggae#302.
 - **iPhone app 0.3.0** (Tue 29 Dec), michael's first feedback: bars scroll sideways only, projects save themselves, a saved
   mark and messages that leave by themselves, Reset in every tool with sliders, working buttons on the album screen and in
   the viewer, a long press no longer crashes, and nothing closes the editor but its own button. **`.refreshable` goes on

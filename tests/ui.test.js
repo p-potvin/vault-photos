@@ -93,7 +93,8 @@ test('library and people navigation run in the standalone Electron shell', { tim
             req.on('end', () => {
                 recognitionBody = Buffer.concat(chunks);
                 res.writeHead(200, { 'content-type': 'application/json' });
-                res.end(JSON.stringify({ faces: [{ bbox: [0, 0, 1, 1], best: { match: true, identity: 'Test person' } }] }));
+                res.end(JSON.stringify({ faces: [{ bbox: [0, 0, 1, 1], best: { match: true, identity: 'test_person', name: 'Test person' } },
+                    { bbox: [1, 1, 2, 2], best: null }] }));
             });
             return;
         }
@@ -112,8 +113,9 @@ test('library and people navigation run in the standalone Electron shell', { tim
 
         const page = await app.firstWindow();
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        // the first load's scripts must finish before the reload, or the reload aborts them (requestfailed)
+        // the first load's scripts and pictures must finish before the reload, or the reload aborts them (requestfailed)
         await page.waitForLoadState('load');
+        await page.waitForFunction(() => { const tiles = [...document.querySelectorAll('.pl-tile')]; return tiles.length > 1 && tiles.every(t => t.classList.contains('is-loaded')); });
         const errors = [];
         const startupConsole = [];
         const startupRequests = [];
@@ -187,15 +189,33 @@ test('library and people navigation run in the standalone Electron shell', { tim
         assert.equal(await page.locator('#iv-btn-more').getAttribute('aria-expanded'), 'true');
         if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-viewer.png') });
         await assertAccessible(page);
+        // names on the faces, over the picture and without moving it; People is the gallery until another is picked
+        assert.deepEqual(await page.locator('#iv-gallery option').allTextContents(), ['People', 'Performers', 'Celebrities']);
+        assert.equal(await page.locator('#iv-gallery').inputValue(), 'amd');
+        const viewBefore = await page.locator('#iv-img-wrapper').evaluate(element => element.style.transform);
         await page.click('#iv-recognize');
-        await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent.includes('recognized'));
+        await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent === 'Recognized: Test person + 1 unknown');
         assert.deepEqual([...recognitionBody.subarray(0, 2)], [0xff, 0xd8]);
+        assert.deepEqual(await page.locator('.iv-face span').allTextContents(), ['Test person', 'Unknown']);
+        assert.equal(await page.locator('#iv-img-wrapper').evaluate(element => element.style.transform), viewBefore, 'the picture stays where it was');
+        assert.equal(await page.locator('#iv-more.is-open').count(), 0, 'the menu gets out of the way');
+        const lies = await page.evaluate(() => {
+            const face = document.querySelector('.iv-face').getBoundingClientRect(), image = document.getElementById('iv-img-element').getBoundingClientRect();
+            return [face.left - image.left, face.top - image.top, face.width - image.width / 3, face.height - image.height / 3].map(Math.abs);
+        });
+        assert.ok(lies.every(off => off < 1.5), `the box lies on the face: ${lies}`);
+        if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-names.png') });
+        await page.click('#iv-btn-more');
+        await page.click('#iv-recognize');            // Hide names
+        assert.equal(await page.locator('.iv-face').count(), 0);
         failRecognition = true;
         await page.click('#iv-recognize');
         await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent.includes('Retry'));
         failRecognition = false;
-        await page.click('#iv-recognize');
-        await page.waitForFunction(() => document.getElementById('iv-recognition-status').textContent.includes('recognized'));
+        await page.selectOption('#iv-gallery', 'celebrities');
+        await page.waitForTimeout(100);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).recognizeGallery, 'celebrities', 'the choice is kept');
+        await page.selectOption('#iv-gallery', 'amd');
         const viewerScale = await page.locator('#iv-img-wrapper').evaluate(element => getComputedStyle(element).transform);
         assert.notEqual(viewerScale, 'none');
         const anchorBefore = await page.locator('#iv-img-wrapper').evaluate(element => {
@@ -306,8 +326,18 @@ test('library and people navigation run in the standalone Electron shell', { tim
         assert.equal(saved.editorIndicatorSize, 32);
         await page.click('[data-lang="qc"]');
         await page.waitForFunction(() => document.documentElement.lang === 'fr-CA');
-        await page.keyboard.press('Escape');
+        await page.click('#settings-title');
+        assert.equal(await page.locator('dialog.vp-settings').count(), 1, 'a click inside leaves it open');
+        await page.mouse.click(5, 300);
         await page.waitForFunction(() => !document.querySelector('dialog.vp-settings'));
+        // our own tooltip, and none for the system to draw
+        await page.hover('#open-settings');
+        await page.waitForSelector('.vp-tip:popover-open');
+        assert.match(await page.locator('.vp-tip').innerText(), /Paramètres\s*Ctrl\+,/);
+        assert.equal(await page.locator('#open-settings').getAttribute('title'), null);
+        await page.mouse.move(500, 300);
+        await page.waitForSelector('.vp-tip', { state: 'hidden' });
+        assert.equal(await page.locator('#open-settings').getAttribute('title'), 'Paramètres (Ctrl+,)');
         await page.waitForFunction(() => document.querySelector('[data-key="library"] .pl-side__name').textContent === 'Bibliothèque');
         await assertAccessible(page);
         if (process.env.VAULT_PHOTOS_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.VAULT_PHOTOS_SCREENSHOT_DIR, 'photos-qc.png') });
@@ -435,7 +465,8 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.waitForSelector('.pl-tile.is-loaded');
-        assert.equal(await page.locator('#content-mode').textContent(), 'SFW', 'SFW is the default');
+        assert.equal(await page.evaluate(() => window.photosSfw()), true, 'SFW is the default');
+        assert.equal(await page.locator('#content-mode').count(), 0, 'the switch lives in Settings only');
         assert.equal(await page.locator('.pl-tile').count(), 2);
         const library = queries.find(q => q.route === '/v1/photos/library');
         assert.equal(library.query.sfw, '1', 'SFW asks the servers for safe photos only');
@@ -535,7 +566,7 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
 
         // NSFW: everything comes back
         await page.click('[data-key="library"]');
-        await page.click('#content-mode');
+        await page.click('#open-settings');
         await page.waitForSelector('dialog.pl-dialog');
         assert.match(await page.locator('dialog.pl-dialog').innerText(), /tagged safe/);
         assert.equal(await page.locator('dialog [data-add]').count(), 0, 'no folders to pick');
@@ -548,7 +579,6 @@ test('SFW asks for safe photos only and hides the NSFW galleries; filters and th
         await page.waitForSelector('.pl-place');
         assert.equal(queries.filter(q => q.route === '/v1/photos/places').at(-1).query.sfw, undefined, 'NSFW: every place');
         assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).photosSfw, false);
-        assert.equal(await page.locator('#content-mode').textContent(), 'NSFW');
         assert.deepEqual(errors, []);
     } finally {
         if (app) await app.close();

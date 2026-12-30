@@ -2,8 +2,8 @@
    Strictly uses --vwnr-* theme tokens and compact control metrics (no raw hex colours, no data: URLs). */
 
 .editor-dock {
-  flex: 0 0 264px;
-  width: 264px;
+  flex: 0 0 232px;
+  width: 232px;
   padding: 6px 10px 12px;
 }
 
@@ -109,12 +109,21 @@
   cursor: pointer;
 }
 
+.pe-tab--color {
+  flex: 1 1 0;
+  min-width: 0;
+  background: var(--tab-color) !important;
+}
+
+.pe-tab--color[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--vwnr-surface), 0 0 0 4px var(--vwnr-accent);
+}
+
 .pe-tab:hover {
   background: var(--vwnr-surface-3);
 }
 
-.pe-tab[aria-selected="true"],
-.pe-tab.is-active {
+.pe-tab[aria-pressed="true"] {
   background: var(--vwnr-accent-softer);
   border-color: var(--vwnr-accent-soft);
   color: var(--vwnr-accent-text);
@@ -149,14 +158,58 @@
   color: var(--vwnr-text);
 }
 
-.pe-control-row input[type="range"] {
-  width: 112px;
+.pe-control-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+  line-height: 1.15;
+}
+
+.editor-panel .pe-control-row input[type="range"] {
+  flex: none;
+  width: 88px;
   min-height: 20px;
 }
 
+.pe-control-row textarea,
+.editor-panel .pe-control-row input[type="text"] {
+  width: 130px;
+  min-height: 26px;
+  padding: 3px 6px;
+  border: 1px solid var(--vwnr-line-2);
+  border-radius: var(--vwnr-radius-sm);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font: 13px var(--vwnr-font-ui);
+}
+
+.pe-control-row textarea {
+  resize: vertical;
+}
+
+.pe-control-row--tall {
+  align-items: flex-start;
+}
+
+.editor-panel .pe-control-row--wide :is(textarea, input[type="text"]) {
+  flex: 1;
+  width: 100%;
+}
+
+.pe-control-row input:disabled {
+  opacity: 0.45;
+}
+
+.pe-control-row output {
+  flex: none;
+  width: 32px;
+  text-align: right;
+  color: var(--vwnr-muted);
+  font: 11px var(--vwnr-font-mono);
+}
+
 .pe-control-row select,
-.pe-control-row input[type="number"],
-.pe-control-row input[type="text"] {
+.pe-control-row input[type="number"] {
   min-height: 24px;
   width: 118px;
   padding: 0 6px;
@@ -181,38 +234,135 @@
   cursor: crosshair;
 }
 
-/* Presets Grid */
-.pe-presets-grid {
+/* Looks: a small sample of the picture under each name */
+.pe-looks {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  margin: 2px 0;
+  margin: 4px 0;
 }
 
-.pe-preset-chip {
-  min-height: 25px;
-  padding: 0 4px;
-  border: 1px solid var(--vwnr-line-2);
+.pe-look {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid transparent;
   border-radius: var(--vwnr-radius-sm);
-  background: var(--vwnr-surface);
+  background: transparent;
   color: var(--vwnr-text);
   font: 500 11.5px var(--vwnr-font-ui);
   cursor: pointer;
+}
+
+.pe-look canvas {
+  width: 100%;
+  height: 46px;
+  object-fit: cover;
+  border-radius: var(--vwnr-radius-xs);
+}
+
+.pe-look span {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pe-preset-chip:hover {
+.pe-look:hover {
   background: var(--vwnr-surface-2);
 }
 
-.pe-preset-chip.is-active,
-.pe-preset-chip[aria-pressed="true"] {
+.pe-look[aria-pressed="true"] {
   background: var(--vwnr-accent-softer);
   border-color: var(--vwnr-accent-soft);
   color: var(--vwnr-accent-text);
   font-weight: 600;
+}
+
+/* Sections of the Adjust, Effects and AI panels that open and close */
+.pe-fold {
+  border-top: 1px solid var(--vwnr-line);
+}
+
+.pe-fold__head {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+.pe-fold__toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vwnr-text);
+  font: 600 12.5px var(--vwnr-font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pe-fold__toggle::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin: 0 3px;
+  border-right: 1.5px solid var(--vwnr-muted);
+  border-bottom: 1.5px solid var(--vwnr-muted);
+  transform: rotate(-45deg);
+  transition: transform var(--vwnr-fast) var(--vwnr-ease);
+}
+
+.pe-fold__toggle[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.pe-fold__reset {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--vwnr-radius-xs);
+  background: transparent;
+  color: var(--vwnr-accent-text);
+  font: 500 11.5px var(--vwnr-font-ui);
+  cursor: pointer;
+}
+
+.pe-fold__reset:hover {
+  background: var(--vwnr-accent-softer);
+}
+
+.pe-fold__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+}
+
+.pe-page {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editor-dock [hidden] {
+  display: none !important;
+}
+
+.pe-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 28px;
+  color: var(--vwnr-muted);
+  font-size: 12px;
 }
 
 /* Swatches bar in tool rail / dock */
@@ -236,6 +386,12 @@
   gap: 3px;
   padding: 4px 6px;
   border-bottom: 1px solid var(--vwnr-line);
+}
+
+.pe-layer-toolbar .pe-chip-btn {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
 }
 
 .pe-layer-props {
@@ -265,7 +421,7 @@
 }
 
 .editor-layers {
-  max-height: 240px;
+  max-height: 45vh;
   overflow-y: auto;
 }
 
@@ -310,6 +466,82 @@
   background: var(--vwnr-surface);
   color: var(--vwnr-text);
   font: 600 10px var(--vwnr-font-mono);
+}
+
+.pe-layer-mask-badge.is-off {
+  text-decoration: line-through;
+}
+
+.pe-layer-fold {
+  flex: none;
+  width: 14px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pe-layer-fold::before {
+  content: '';
+  display: block;
+  width: 5px;
+  height: 5px;
+  margin: auto;
+  border-right: 1.5px solid var(--vwnr-muted);
+  border-bottom: 1.5px solid var(--vwnr-muted);
+  transform: rotate(-45deg);
+}
+
+.pe-layer-fold[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.editor-layer__sign {
+  flex: none;
+  display: flex;
+  color: var(--vwnr-muted);
+}
+
+.editor-layer__rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--vwnr-accent);
+  border-radius: var(--vwnr-radius-xs);
+  background: var(--vwnr-surface);
+  color: var(--vwnr-text);
+  font: 13px var(--vwnr-font-ui);
+}
+
+.editor-layers.is-dragging {
+  cursor: grabbing;
+}
+
+.editor-layer[data-drop="above"] {
+  box-shadow: inset 0 2px var(--vwnr-accent);
+}
+
+.editor-layer[data-drop="below"] {
+  box-shadow: inset 0 -2px var(--vwnr-accent);
+}
+
+.editor-layer[data-drop="into"] {
+  box-shadow: inset 0 0 0 2px var(--vwnr-accent);
+}
+
+.pe-style-part {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--vwnr-line);
+}
+
+.pe-layer-props output {
+  width: 34px;
+  text-align: right;
+  color: var(--vwnr-muted);
+  font: 11px var(--vwnr-font-mono);
 }
 
 .pe-layer-mask-badge.is-editing {
@@ -526,15 +758,6 @@
 .pe-dialog-field input[type="color"] {
   width: 190px;
   height: 28px;
-}
-
-.pe-control-row output {
-  flex: none;
-  width: 44px;
-  color: var(--vwnr-muted);
-  font-size: 12px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 #photo-editor-tool-options > .pe-control-row {

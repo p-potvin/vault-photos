@@ -213,7 +213,39 @@
         }
     }
 
+    /** Turn everything on the canvas around its middle, by an angle in radians. The canvas keeps its size. */
+    function turnDocument(doc, angle) {
+        const { width, height } = doc;
+        const matrix = matrixOf({ ...startState({ x: 0, y: 0, width, height }), angle });
+        const limit = { x: 0, y: 0, width, height };
+        const turnMask = mask => {
+            const part = drawThrough(asPicture(mask.data, mask.width, mask.height), 0, 0, matrix, limit);
+            const data = new Uint8Array(width * height);
+            const values = part && alphaOf(part.pixels);
+            for (let row = 0; part && row < part.height; row++) {
+                data.set(values.subarray(row * part.width, (row + 1) * part.width), (part.y + row) * width + part.x);
+            }
+            return data;
+        };
+        const turnAll = layers => layers.forEach((layer, i) => {
+            if (layer.children) { turnAll(layer.children); return; }
+            if (layer.pixels) {
+                const flat = layers[i] = Layers.rasterizeLayer(layer);
+                const { mask, x = 0, y = 0 } = flat;
+                const drawn = drawThrough(toCanvas(flat.pixels, flat.width, flat.height), x, y, matrix, limit)
+                    || { x: 0, y: 0, width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
+                Object.assign(flat, drawn);
+                if (!mask) return;
+                const part = drawThrough(asPicture(mask.data, mask.width, mask.height), x, y, matrix, drawn);
+                flat.mask = { ...mask, width: drawn.width, height: drawn.height, data: new Uint8Array(drawn.width * drawn.height) };
+                if (part) flat.mask.data.set(alphaOf(part.pixels));
+            } else if (layer.mask) layer.mask = { ...layer.mask, data: turnMask(layer.mask) };
+        });
+        turnAll(doc.layers);
+        doc._changeSaved(mask => mask.replaceWith({ width, height, data: turnMask(mask) }), (x, y) => applyMatrix(matrix, x, y));
+    }
+
     return {
-        HANDLES, startState, matrixOf, applyMatrix, isIdentity, handleAt, hitTest, dragState, contentBox, LayerTransform, SelectionTransform,
+        turnDocument, HANDLES, startState, matrixOf, applyMatrix, isIdentity, handleAt, hitTest, dragState, contentBox, LayerTransform, SelectionTransform,
     };
 });

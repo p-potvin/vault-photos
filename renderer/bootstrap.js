@@ -71,7 +71,6 @@ window.findPhotoId = async item => {
     return item.vw_id;
 };
 window.photoBoxes = async item => {
-    if (item.recognizedBoxes) return item.recognizedBoxes;
     if (item.selectedPerson && item.bbox) {
         const bbox = typeof item.bbox === 'string' ? JSON.parse(item.bbox) : item.bbox;
         if (Array.isArray(bbox)) return [bbox];
@@ -123,54 +122,10 @@ window.photoInfoRows = d => {
 
 // ── SFW / NSFW (vault-raggae's catalog app has the same switch; SFW by default) ─
 window.photosSfw = () => window.appSettings.photosSfw !== false;
-function syncContentButton() {
-    const button = el('content-mode');
-    if (!button) return;
-    const mode = window.photosSfw() ? 'SFW' : 'NSFW';
-    button.textContent = mode;
-    button.setAttribute('aria-label', `Content: ${mode}`);
-    button.title = `Content: ${mode}`;
-}
 async function applyContentSettings() {
     await window.electronAPI.saveSettings(window.appSettings);
-    syncContentButton();
     if (window.photosContentChanged) window.photosContentChanged();
 }
-/** Content: SFW / NSFW. SFW shows only pictures their tag-images sidecar calls safe: nothing to set up. */
-window.openContentSettings = () => {
-    const returnTo = document.activeElement;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'pl-dialog';
-    dialog.setAttribute('aria-labelledby', 'content-title');
-    const render = () => {
-        const sfw = window.photosSfw();
-        dialog.innerHTML = `
-            <h3 id="content-title">Content</h3>
-            <div class="pl-seg" role="radiogroup" aria-label="Content">
-              <button type="button" role="radio" aria-checked="${sfw}" class="${sfw ? 'is-on' : ''}" data-mode="sfw">SFW</button>
-              <button type="button" role="radio" aria-checked="${!sfw}" class="${sfw ? '' : 'is-on'}" data-mode="nsfw">NSFW</button>
-            </div>
-            <p class="pl-dialog__hint">${sfw
-                ? 'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.'
-                : 'NSFW shows everything.'}</p>
-            <div class="pl-dialog__actions">
-              <button type="button" class="pl-btn" data-close>Close</button>
-            </div>`;
-        dialog.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', async () => {
-            window.appSettings.photosSfw = b.dataset.mode === 'sfw';
-            await applyContentSettings();
-            render();
-            dialog.querySelector(`[data-mode="${b.dataset.mode}"]`).focus();
-        }));
-        dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-    };
-    render();
-    document.body.append(dialog);
-    dialog.addEventListener('close', () => { dialog.remove(); (returnTo?.isConnected ? returnTo : el('content-mode')).focus(); });
-    dialog.showModal();
-    dialog.querySelector('.is-on').focus();
-};
-
 // ── Settings (0.6.0): folders, content, language, marker sizes, keys. Everything that sat in the old header. ────
 const SHORTCUTS = [
     ['Ctrl + ,', 'Settings'], ['I', 'Photo details'], ['← →', 'Previous / next photo'], ['+ − 0', 'Zoom in / out / fit'],
@@ -207,6 +162,9 @@ window.openSettings = () => {
                 <button type="button" role="radio" aria-checked="${sfw}" class="${sfw ? 'is-on' : ''}" data-mode="sfw">SFW</button>
                 <button type="button" role="radio" aria-checked="${!sfw}" class="${sfw ? '' : 'is-on'}" data-mode="nsfw">NSFW</button>
               </div>
+              <p class="pl-dialog__hint">${sfw
+                ? 'SFW shows only photos tagged safe, and hides the People and Performers galleries. New photos appear once the daily tagging reaches them.'
+                : 'NSFW shows everything.'}</p>
             </section>
             <section aria-labelledby="settings-language">
               <h4 id="settings-language">Language</h4>
@@ -262,6 +220,14 @@ window.openSettings = () => {
     };
     render();
     document.body.append(dialog);
+    // every setting is kept as it changes, so a click outside simply closes; a drag that began inside does not
+    let pressedOutside = false;
+    const outside = event => {
+        const box = dialog.getBoundingClientRect();
+        return event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+    };
+    dialog.addEventListener('pointerdown', event => { pressedOutside = outside(event); });
+    dialog.addEventListener('click', event => { if (pressedOutside && outside(event)) dialog.close(); });
     dialog.addEventListener('close', () => { dialog.remove(); (returnTo?.isConnected ? returnTo : el('open-settings')).focus(); });
     dialog.showModal();
     dialog.querySelector('#choose-folder').focus();
@@ -344,9 +310,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.appSettings = await window.electronAPI.getSettings();
         window.dispatchEvent(new Event('photos-settings-ready'));
         window.setLanguage(window.appSettings.language);
-        syncContentButton();
-        el('content-mode').addEventListener('click', () => window.openContentSettings());
-        window.vf.migrateLegacy();
+            window.vf.migrateLegacy();
         document.body.classList.toggle('sidebar-collapsed', !!window.appSettings.sidebarCollapsed);
         window.syncNavButton();
         el('navigation-drawer').addEventListener('click', toggleNavigation);

@@ -240,7 +240,7 @@ void main() {
 
     // 3D LUT
     if (uHasLut3D) {
-        vec3 lutCol = texture(uLut3D, clamp(c, 0.0, 1.0)).rgb;
+        vec3 lutCol = texture(uLut3D, (clamp(c, 0.0, 1.0) * (vec3(textureSize(uLut3D, 0)) - 1.0) + 0.5) / vec3(textureSize(uLut3D, 0))).rgb;
         c = mix(c, clamp(lutCol, 0.0, 1.0), uLutIntensity);
     }
 
