@@ -286,8 +286,6 @@ test('Orchestrator contracts: selectionMask, gradient colors, clone snapshot, se
     assert.doesNotMatch(src, /\bselection\s*:\s*selection\s*&&/);
     assert.doesNotMatch(src, /cfg\.mode\s*===\s*'convert'/);
     assert.doesNotMatch(src, /getAdjustments\(\)\.(toneMap|lutStrength)\b/);
-    assert.match(src, /getAdjustments\(\)\.hdrToneMap\b/);
-    assert.match(src, /lutIntensity\s*:\s*'pe-lut-strength'/);
     assert.match(src, /TransformAnnotate\.drawRulersGridGuides\(octx, doc, zoom\)/);
     assert.match(src, /chosen\.doc/);
     assert.match(src, /out\.outputPath/);
@@ -374,12 +372,11 @@ test('AiBridge and photo-editor contracts match vision server.py fields, op IDs 
     assert.equal(DEFAULT_DEPTH_MODEL, 'depth-anything-v2-small');
 
     // Static check on renderer/photo-editor.js op IDs & progress handler
-    const editorSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'photo-editor.js'), 'utf8');
+    const editorSrc = ['photo-editor.js', 'editor/ai-panel.js'].map(file => fs.readFileSync(path.join(__dirname, '..', 'renderer', file), 'utf8')).join('');
     assert.match(editorSrc, /'enhance\.denoise'/);
     assert.match(editorSrc, /'face\.restore'/);
     assert.doesNotMatch(editorSrc, /'denoise\.image'/);
     assert.doesNotMatch(editorSrc, /'restore\.faces'/);
-    assert.match(editorSrc, /data\?\.pct/);
 
     // Static check on renderer/editor/tools/ai-tools.js aligned defaults & keys
     const aiToolsSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'editor', 'tools', 'ai-tools.js'), 'utf8');

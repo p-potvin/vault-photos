@@ -17,7 +17,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function (ColorEngine, Layers, ShadersWarpStylize) {
     const { clamp, clamp01, hexToRgb, rgbToHsl, hslToRgb } = ColorEngine;
     const { blendRgb, paintLayerMask } = Layers;
-    const { applyLiquifyBrush } = ShadersWarpStylize;
+    const { applyLiquifyBrush, sampleBilinear } = ShadersWarpStylize;
 
     function selectionWeight(selectionMask, docX, docY) {
         if (!selectionMask || !selectionMask.hasSelection()) return 1;
@@ -31,6 +31,111 @@
         if (distNorm <= inner) return 1;
         const t = (distNorm - inner) / Math.max(0.01, 1 - inner);
         return 1 - t * t * (3 - 2 * t);
+    }
+
+    /** A copy of a piece of a layer to write to, while the layer itself is still being read. */
+    class Patch {
+        constructor(layer, left, top, right, bottom) {
+            Object.assign(this, { layer, left, top, width: Math.max(0, right - left + 1), height: Math.max(0, bottom - top + 1) });
+            this.data = new Uint8ClampedArray(this.width * this.height * 4);
+            for (let row = 0; row < this.height; row++) this.data.set(this._row(row), row * this.width * 4);
+        }
+
+        _row(row) {
+            const from = ((this.top + row) * this.layer.width + this.left) * 4;
+            return this.layer.pixels.subarray(from, from + this.width * 4);
+        }
+
+        at(x, y) { return ((y - this.top) * this.width + x - this.left) * 4; }
+
+        put() {
+            for (let row = 0; row < this.height; row++) this._row(row).set(this.data.subarray(row * this.width * 4, (row + 1) * this.width * 4));
+        }
+    }
+
+    /**
+     * One stroke of the brush or the eraser, on a layer or on its mask. Its opacity counts once, however often the
+     * stroke crosses itself: `cover` holds how much of each pixel the brush has reached.
+     */
+    class BrushStroke {
+        constructor(layer, { size = 24, hardness = 0.7, opacity = 1, color = '#000000', erase = false, onMask = false, selection = null }) {
+            Object.assign(this, { layer, radius: Math.max(0.5, size / 2), hardness, opacity, erase, onMask, selection });
+            this.rgb = hexToRgb(color);
+            this.pixels = onMask ? layer.mask.data : layer.pixels;
+            this.width = onMask ? layer.mask.width : layer.width;
+            this.height = onMask ? layer.mask.height : layer.height;
+            this.before = this.pixels.slice();
+            this.cover = new Uint8Array(this.width * this.height);
+            this.last = null;
+        }
+
+        /** Bring the stroke to a point of the document. */
+        to(x, y) {
+            if (!this.last) this._dab(x, y);
+            else {
+                const { x: x0, y: y0 } = this.last;
+                const steps = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / Math.max(0.75, this.radius * 0.2)));
+                for (let i = 1; i <= steps; i++) this._dab(x0 + ((x - x0) * i) / steps, y0 + ((y - y0) * i) / steps);
+            }
+            this.last = { x, y };
+        }
+
+        _dab(docX, docY) {
+            const { layer, radius, width, height, cover, before, pixels, rgb } = this;
+            const left = layer.x || 0, top = layer.y || 0;
+            const cx = docX - left, cy = docY - top;
+            for (let y = Math.max(0, Math.floor(cy - radius - 1)); y <= Math.min(height - 1, Math.ceil(cy + radius + 1)); y++) {
+                for (let x = Math.max(0, Math.floor(cx - radius - 1)); x <= Math.min(width - 1, Math.ceil(cx + radius + 1)); x++) {
+                    const i = y * width + x;
+                    const reached = Math.round(brushFalloff(Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / radius, this.hardness) * 255);
+                    if (reached <= cover[i]) continue;
+                    cover[i] = reached;
+                    const strength = (reached / 255) * this.opacity * selectionWeight(this.selection, x + left, y + top);
+                    if (this.onMask) {
+                        pixels[i] = Math.round(before[i] + ((this.erase ? 0 : 255) - before[i]) * strength);
+                        continue;
+                    }
+                    const p = i * 4;
+                    const alpha = before[p + 3] / 255;
+                    if (this.erase) { pixels[p + 3] = Math.round(before[p + 3] * (1 - strength)); continue; }
+                    const out = strength + alpha * (1 - strength);
+                    if (out <= 0) continue;
+                    for (let c = 0; c < 3; c++) pixels[p + c] = Math.round((rgb[c] * strength + before[p + c] * alpha * (1 - strength)) / out);
+                    pixels[p + 3] = Math.round(out * 255);
+                }
+            }
+        }
+    }
+
+    /** Push, bloat, pucker or twirl the pixels under the brush; `dx`, `dy` is how far the pointer moved. */
+    function warpDab(layer, docX, docY, dx, dy, { mode = 'push', size = 60, strength = 0.5, selection = null } = {}) {
+        if (!layer?.pixels || layer.locked) return;
+        const radius = Math.max(2, size / 2);
+        const { width, height } = layer;
+        const cx = docX - (layer.x || 0), cy = docY - (layer.y || 0);
+        const patch = new Patch(layer, Math.max(0, Math.floor(cx - radius)), Math.max(0, Math.floor(cy - radius)),
+            Math.min(width - 1, Math.ceil(cx + radius)), Math.min(height - 1, Math.ceil(cy + radius)));
+        for (let y = patch.top; y < patch.top + patch.height; y++) {
+            for (let x = patch.left; x < patch.left + patch.width; x++) {
+                const rx = x - cx, ry = y - cy;
+                const near = 1 - (rx * rx + ry * ry) / (radius * radius);
+                if (near <= 0) continue;
+                const pull = near * near * strength * selectionWeight(selection, x + (layer.x || 0), y + (layer.y || 0));
+                let sx = x, sy = y;
+                if (mode === 'push') { sx -= dx * pull; sy -= dy * pull; }
+                else if (mode === 'twirl') {
+                    const turn = -0.2 * pull;
+                    sx = cx + rx * Math.cos(turn) - ry * Math.sin(turn);
+                    sy = cy + rx * Math.sin(turn) + ry * Math.cos(turn);
+                } else {
+                    const scale = 1 + (mode === 'bloat' ? -0.12 : 0.12) * pull;
+                    sx = cx + rx * scale;
+                    sy = cy + ry * scale;
+                }
+                patch.data.set(sampleBilinear(layer.pixels, width, height, clamp(sx, 0, width - 1), clamp(sy, 0, height - 1)), patch.at(x, y));
+            }
+        }
+        patch.put();
     }
 
     /**
@@ -368,7 +473,7 @@
         }
 
         // Compute source patch mean so we transfer zero-mean high-frequency detail onto smooth destination shading
-        const snap = new Uint8ClampedArray(layer.pixels);
+        const snap = layer.pixels;
         const sxC = clamp(lxC + srcOffsetX, 0, lw - 1);
         const syC = clamp(lyC + srcOffsetY, 0, lh - 1);
         let srcMeanR = 0, srcMeanG = 0, srcMeanB = 0, srcCnt = 0;
@@ -390,6 +495,7 @@
             }
         }
         if (!srcCnt) return;
+        const patch = new Patch(layer, minX, minY, maxX, maxY);
         srcMeanR /= srcCnt; srcMeanG /= srcCnt; srcMeanB /= srcCnt;
 
         for (let ly = minY; ly <= maxY; ly++) {
@@ -408,15 +514,17 @@
                 const s4 = (sy * lw + sx) * 4;
                 const d4 = (ly * lw + lx) * 4;
 
+                const o = patch.at(lx, ly);
                 const healedR = clamp(dstRingR + (snap[s4] - srcMeanR), 0, 255);
                 const healedG = clamp(dstRingG + (snap[s4 + 1] - srcMeanG), 0, 255);
                 const healedB = clamp(dstRingB + (snap[s4 + 2] - srcMeanB), 0, 255);
 
-                layer.pixels[d4] = Math.round(snap[d4] + (healedR - snap[d4]) * fall);
-                layer.pixels[d4 + 1] = Math.round(snap[d4 + 1] + (healedG - snap[d4 + 1]) * fall);
-                layer.pixels[d4 + 2] = Math.round(snap[d4 + 2] + (healedB - snap[d4 + 2]) * fall);
+                patch.data[o] = snap[d4] + (healedR - snap[d4]) * fall;
+                patch.data[o + 1] = snap[d4 + 1] + (healedG - snap[d4 + 1]) * fall;
+                patch.data[o + 2] = snap[d4 + 2] + (healedB - snap[d4 + 2]) * fall;
             }
         }
+        patch.put();
     }
 
     /**
@@ -508,7 +616,8 @@
         const maxX = Math.min(lw - 1, Math.ceil(lxC + radius + 1));
         const minY = Math.max(0, Math.floor(lyC - radius - 1));
         const maxY = Math.min(lh - 1, Math.ceil(lyC + radius + 1));
-        const snap = new Uint8ClampedArray(layer.pixels);
+        const snap = layer.pixels;
+        const patch = new Patch(layer, minX, minY, maxX, maxY);
 
         const offX = (prevDocX ?? docX) - docX;
         const offY = (prevDocY ?? docY) - docY;
@@ -525,13 +634,14 @@
                 if (fall <= 0) continue;
 
                 const p4 = (ly * lw + lx) * 4;
+                const o = patch.at(lx, ly);
                 if (mode === 'smudge') {
                     const sx = clamp(Math.round(lx + offX), 0, lw - 1);
                     const sy = clamp(Math.round(ly + offY), 0, lh - 1);
                     const s4 = (sy * lw + sx) * 4;
-                    layer.pixels[p4] = Math.round(snap[p4] + (snap[s4] - snap[p4]) * fall);
-                    layer.pixels[p4 + 1] = Math.round(snap[p4 + 1] + (snap[s4 + 1] - snap[p4 + 1]) * fall);
-                    layer.pixels[p4 + 2] = Math.round(snap[p4 + 2] + (snap[s4 + 2] - snap[p4 + 2]) * fall);
+                    patch.data[o] = Math.round(snap[p4] + (snap[s4] - snap[p4]) * fall);
+                    patch.data[o + 1] = Math.round(snap[p4 + 1] + (snap[s4 + 1] - snap[p4 + 1]) * fall);
+                    patch.data[o + 2] = Math.round(snap[p4 + 2] + (snap[s4 + 2] - snap[p4 + 2]) * fall);
                 } else {
                     // 3x3 local neighborhood average
                     let ar = 0, ag = 0, ab = 0, cnt = 0;
@@ -546,17 +656,18 @@
                     }
                     ar /= cnt; ag /= cnt; ab /= cnt;
                     if (mode === 'blur') {
-                        layer.pixels[p4] = Math.round(snap[p4] + (ar - snap[p4]) * fall);
-                        layer.pixels[p4 + 1] = Math.round(snap[p4 + 1] + (ag - snap[p4 + 1]) * fall);
-                        layer.pixels[p4 + 2] = Math.round(snap[p4 + 2] + (ab - snap[p4 + 2]) * fall);
+                        patch.data[o] = Math.round(snap[p4] + (ar - snap[p4]) * fall);
+                        patch.data[o + 1] = Math.round(snap[p4 + 1] + (ag - snap[p4 + 1]) * fall);
+                        patch.data[o + 2] = Math.round(snap[p4 + 2] + (ab - snap[p4 + 2]) * fall);
                     } else {
-                        layer.pixels[p4] = Math.round(clamp(snap[p4] + (snap[p4] - ar) * fall * 1.5, 0, 255));
-                        layer.pixels[p4 + 1] = Math.round(clamp(snap[p4 + 1] + (snap[p4 + 1] - ag) * fall * 1.5, 0, 255));
-                        layer.pixels[p4 + 2] = Math.round(clamp(snap[p4 + 2] + (snap[p4 + 2] - ab) * fall * 1.5, 0, 255));
+                        patch.data[o] = Math.round(clamp(snap[p4] + (snap[p4] - ar) * fall * 1.5, 0, 255));
+                        patch.data[o + 1] = Math.round(clamp(snap[p4 + 1] + (snap[p4 + 1] - ag) * fall * 1.5, 0, 255));
+                        patch.data[o + 2] = Math.round(clamp(snap[p4 + 2] + (snap[p4 + 2] - ab) * fall * 1.5, 0, 255));
                     }
                 }
             }
         }
+        patch.put();
     }
 
     /**
@@ -624,6 +735,8 @@
     }
 
     return {
+        BrushStroke,
+        warpDab,
         smoothStrokePoints,
         stampBrushDab,
         stampBrushStroke,

@@ -300,7 +300,7 @@
     }
 
     function skip(element) {
-        if (!element || element.closest('script, style, .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, .iv-face:not(.is-unknown), #font-select')) return true;
+        if (!element || element.closest('script, style, [data-no-i18n], .pl-person__name, .pl-info__name, .pl-info__person > span, .iv-filename, .iv-face:not(.is-unknown), #font-select')) return true;
         if (element.id === 'pl-title' && ['person', 'album', 'folder'].includes(window.photosLibraryState?.view)) return true;
         const side = element.closest('.pl-side__item');
         return !!side && !['library', 'places', 'people', 'hidden'].includes(side.dataset.key);

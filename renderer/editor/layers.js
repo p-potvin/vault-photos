@@ -231,6 +231,7 @@
     function isNeutralAdjustments(p) {
         if (!p) return true;
         return (
+            (!p.preset || p.preset === 'none' || p.presetIntensity === 0) &&
             p.brightness === 1 && p.contrast === 1 && p.exposure === 0 &&
             p.highlights === 0 && p.shadows === 0 && p.whites === 0 && p.blacks === 0 &&
             p.gamma === 1 && p.luminosity === 0 &&
@@ -252,7 +253,7 @@
             p.polarCoords === 'none' && !p.perspectiveCorners && !p.bezierGrid && !p.liquifyMesh &&
             p.vignette === 0 && p.grain === 0 && p.chromaticAberration === 0 &&
             !p.halftone && !p.pixelate && !p.oilPaint && p.emboss === 0 &&
-            p.edgeDetect === 'none' && p.glitch === 0 && !p.duotone && !p.frame
+            p.edgeDetect === 'none' && p.glitch === 0 && !p.duotone && !(p.frame?.width > 0 || p.frame?.watermark)
         );
     }
 
@@ -296,6 +297,12 @@
             params: { ...defaultAdjustmentParams(), ...(opts.params || {}) },
             mask: opts.mask ? cloneMask(opts.mask) : null,
         };
+    }
+
+    /** The CSS font of a text. In quotes, the names every system has would mean a font that is really called that. */
+    function fontOf({ fontStyle = 'normal', fontWeight = '700', fontSize, fontFamily = 'sans-serif' }) {
+        const family = /^(sans-serif|serif|monospace|cursive|fantasy|system-ui)$/.test(fontFamily) ? fontFamily : JSON.stringify(fontFamily);
+        return `${fontStyle} ${fontWeight} ${fontSize}px ${family}`;
     }
 
     function createTextLayer(opts = {}) {
@@ -425,7 +432,7 @@
             const ctx = c.getContext('2d');
             if (ctx) {
                 ctx.clearRect(0, 0, width, height);
-                ctx.font = `${textMeta.fontStyle || 'normal'} ${textMeta.fontWeight || '700'} ${textMeta.fontSize}px ${JSON.stringify(textMeta.fontFamily || 'sans-serif')}`;
+                ctx.font = fontOf(textMeta);
                 ctx.textAlign = textMeta.align || 'left';
                 ctx.fillStyle = textMeta.color || '#ffffff';
                 const lines = String(textMeta.text || '').split(/\r?\n/);
@@ -915,6 +922,7 @@
         copyOrShare,
         cloneParams,
         cloneLayer,
+        fontOf,
         rasterizeLayer,
         compositeLayerPixelsOnto,
         compositeStack,

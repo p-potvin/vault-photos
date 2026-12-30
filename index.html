@@ -39,8 +39,12 @@
   <script defer src="renderer/editor/dialogs.js"></script>
   <script defer src="renderer/editor/menu.js"></script>
   <script defer src="renderer/editor/panel.js"></script>
+  <script defer src="renderer/editor/adjust.js"></script>
   <script defer src="renderer/editor/modes.js"></script>
   <script defer src="renderer/editor/pen.js"></script>
+  <script defer src="renderer/editor/ai-panel.js"></script>
+  <script defer src="renderer/editor/crop.js"></script>
+  <script defer src="renderer/editor/objects.js"></script>
   <script defer src="renderer/editor/commands.js"></script>
   <script defer src="renderer/photo-editor.js"></script>
 </head>
@@ -72,16 +76,14 @@
       <button class="photo-tool" data-tool="adjust" title="Adjust" aria-label="Adjust"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg></button>
       <button class="photo-tool" data-tool="effects" title="Effects" aria-label="Effects"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.2c-2.5-.8-4 .5-4.4 2.8L5.8 17.6c-.3 1.8-1.3 2.5-2.8 2.2"/><path d="M4.5 10H11"/><path d="m13 11 6.5 8"/><path d="M21 11l-9 8"/></svg></button>
       <button class="photo-tool" data-tool="draw" title="Brush (B)" aria-label="Brush"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.6 17.9-9.9-9.9"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L17.4 9.6l.9.9a2 2 0 0 1 0 2.8l-1.7 1.7a.5.5 0 0 1-.7 0L9 8.1a.5.5 0 0 1 0-.7l1.7-1.7a2 2 0 0 1 2.8 0l.9.9z"/><path d="M9 8c-1.8 2.7-4 3.5-6.6 3.8a.5.5 0 0 0-.3.8l7.3 8.9a1 1 0 0 0 1.2.2c2.1-1.4 5.4-5.1 5.4-6.7"/></svg></button>
+      <button class="photo-tool" data-tool="fill" title="Fill (G)" aria-label="Fill"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg></button>
       <button class="photo-tool" data-tool="pen" title="Pen (P)" aria-label="Pen"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.6 7.6"/><circle cx="11" cy="11" r="2"/></svg></button>
       <button class="photo-tool" data-tool="retouch" title="Retouch (E)" aria-label="Retouch"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(-45 12 12)"><rect x="3" y="7.5" width="18" height="9" rx="3"/><path d="M8 7.5v9M16 7.5v9M11 10.6h.01M13 13.4h.01M13 10.6h.01M11 13.4h.01"/></g></svg></button>
-      <button class="photo-tool" data-tool="markup" title="Arrow" aria-label="Arrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5"/><path d="M9 5h10v10"/></svg></button>
+      <button class="photo-tool" data-tool="markup" title="Shape (U)" aria-label="Shape"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h11v11H3z"/><circle cx="15.5" cy="15.5" r="5.5"/></svg></button>
       <button class="photo-tool" data-tool="text" title="Text (T)" aria-label="Text"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h16v2"/><path d="M9 20h6"/><path d="M12 5v15"/></svg></button>
       <button class="photo-tool" data-tool="sample" title="Sample color (I)" aria-label="Sample color"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3z"/></svg></button>
       <span class="rail-divider" aria-hidden="true"></span>
       <button class="photo-tool" data-tool="ai-tools" title="AI Vision" aria-label="AI Vision"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 3-1.6 4.7a2.7 2.7 0 0 1-1.7 1.7L3 11l4.7 1.6a2.7 2.7 0 0 1 1.7 1.7L11 19l1.6-4.7a2.7 2.7 0 0 1 1.7-1.7L19 11l-4.7-1.6a2.7 2.7 0 0 1-1.7-1.7z"/><path d="M19 3v4M17 5h4M19 17v4M17 19h4"/></svg></button>
-      <button id="pe-btn-ai-upscale" class="photo-tool pe-ai-action-btn" data-tool="ai-upscale" title="Upscale 4x" aria-label="Upscale 4x"><span class="pe-ai-label" aria-hidden="true">4x</span></button>
-      <button id="pe-btn-ai-denoise" class="photo-tool pe-ai-action-btn" data-tool="ai-denoise" title="Denoise" aria-label="Denoise"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M3 12h18"/></svg></button>
-      <button id="pe-btn-ai-edge" class="photo-tool pe-ai-action-btn" data-tool="ai-edge" title="Edge detect" aria-label="Edge detect"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 20 20 4"/></svg></button>
       <span class="app-rail__drag"></span>
       <button id="photo-editor-panels" class="rail-btn" title="Hide layers and history (\)" aria-label="Hide layers and history" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></svg></button>
       <button id="photo-editor-strip" class="rail-btn" title="Photo strip (F)" aria-label="Photo strip" aria-pressed="false" aria-controls="photo-editor-filmstrip"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v12"/><path d="M17 6v12"/></svg></button>
@@ -95,56 +97,9 @@
           <label data-options="text">Font <select id="font-select"><option value="sans-serif">Sans-serif</option></select></label>
           <label data-options="sample">Sample size <input id="sample-size" type="range" min="1" max="25" step="2" value="1"></label>
         </div>
-        <div id="photo-editor-adjustments" style="display:none">
-          <canvas id="pe-histogram" class="pe-hist-box" width="240" height="72" aria-label="Histogram"></canvas>
-          <div class="pe-section">
-            <div class="pe-control-row">
-              <button type="button" id="pe-auto-enhance" class="pe-chip-btn pe-btn-accent">Auto Enhance</button>
-              <button type="button" id="pe-load-lut" class="pe-chip-btn">Load LUT</button>
-            </div>
-            <label>Preset intensity <input id="pe-preset-intensity" type="range" min="0" max="1" step="0.05" value="1"></label>
-            <div id="pe-presets-grid" class="pe-presets-grid" role="group" aria-label="Looks"></div>
-          </div>
-          <div class="pe-section">
-            <label>Brightness <input id="pe-brightness" type="range" min="0.5" max="1.5" step="0.05" value="1"></label>
-            <label>Contrast <input id="pe-contrast" type="range" min="0.5" max="1.5" step="0.05" value="1"></label>
-            <label>Saturation <input id="pe-saturate" type="range" min="0" max="2" step="0.05" value="1"></label>
-            <label>Exposure <input id="pe-exposure" type="range" min="-2" max="2" step="0.1" value="0"></label>
-            <label>Blur <input id="pe-blur" type="range" min="0" max="10" step="0.5" value="0"></label>
-            <label>Sharpen <input id="pe-sharpen" type="range" min="0" max="2" step="0.1" value="0"></label>
-            <label>Highlights <input id="pe-highlights" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Shadows <input id="pe-shadows" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Warmth <input id="pe-warmth" type="range" min="-1" max="1" step="0.05" value="0"></label>
-          </div>
-          <div class="pe-section">
-            <h3 class="pe-section__title">Color &amp; Tone</h3>
-            <label>Whites <input id="pe-whites" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Blacks <input id="pe-blacks" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Gamma <input id="pe-gamma" type="range" min="0.3" max="2.5" step="0.05" value="1"></label>
-            <label>Luminosity <input id="pe-luminosity" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Tint <input id="pe-tint" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Vibrance <input id="pe-vibrance" type="range" min="-1" max="1" step="0.05" value="0"></label>
-            <label>Hue <input id="pe-hue" type="range" min="-180" max="180" step="1" value="0"></label>
-            <label>HDR look <input id="pe-hdr-look" type="range" min="0" max="1" step="0.05" value="0"></label>
-            <label>Tone map <select id="pe-tone-map" aria-label="Tone map"><option value="none">None</option><option value="reinhard">Reinhard</option><option value="aces">ACES</option><option value="filmic">Filmic</option></select></label>
-            <label>LUT strength <input id="pe-lut-strength" type="range" min="0" max="1" step="0.05" value="1"></label>
-          </div>
-          <div class="pe-section">
-            <div class="pe-control-row">
-              <span class="pe-section__title">Curves</span>
-              <select id="pe-curves-channel" aria-label="Curves channel"><option value="rgb">RGB</option><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select>
-            </div>
-            <canvas id="pe-curves-canvas" class="pe-curves-box" width="220" height="120" aria-label="Curves"></canvas>
-          </div>
-          <div class="pe-filter-row">
-            <button type="button" id="pe-grayscale" class="pe-filter-btn" aria-pressed="false">Grayscale</button>
-            <button type="button" id="pe-sepia" class="pe-filter-btn" aria-pressed="false">Sepia</button>
-            <button type="button" id="pe-invert" class="pe-filter-btn" aria-pressed="false">Invert</button>
-            <button type="button" id="pe-reset" class="pe-reset-btn">Reset</button>
-          </div>
-        </div>
-        <div id="photo-editor-effects" style="display:none"></div>
-        <div id="photo-editor-ai" style="display:none"></div>
+        <div id="photo-editor-adjustments" hidden></div>
+        <div id="photo-editor-effects" hidden></div>
+        <div id="photo-editor-ai" hidden></div>
       </aside>
     <section class="editor-main">
       <div class="pe-topbar" role="toolbar" aria-label="Document actions">

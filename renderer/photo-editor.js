@@ -37,7 +37,11 @@
         Panel,
         Paths,
         Pen,
+        Transform,
         Dialogs,
+        Adjust,
+        Crop,
+        Objects,
     } = VE;
 
     const FILMSTRIP_WINDOW_SIZE = 15;
@@ -67,7 +71,6 @@
     let originalBasePixels = null; // Uint8ClampedArray for before/after compare
     let originalBaseSize = null;
     let originalImageSrc = null;
-    let activeAiEffect = null;
     let compareActive = false;
     let showGrid = false;
     let showRulers = false;
@@ -79,7 +82,6 @@
     }));
     const renderEngine = new WebGLEngine.EditorRenderEngine();
     const aiController = new AiTools.AiToolsController(window.electronAPI);
-    const aiEnhanceCache = new Map();
 
     // Selection & Overlay animation
     let selection = null;
@@ -107,60 +109,47 @@
     let overViewport = false;
     let spaceHeld = false;
 
-    let retouchMode = 'eraser'; // eraser | heal | clone | dodge | burn | sponge | smudge | redeye | gradient
+    let retouchMode = 'eraser'; // a key of RETOUCH
+    let retouchTones = 'midtones'; // what dodge and burn work on
+    let fillMode = 'bucket';    // bucket | linear | radial
+    let fillTolerance = 32;
+    let fillContiguous = true;
+    let fillFades = false;      // a gradient ends in nothing instead of the background color
+    let shapeKind = 'rect';     // rect | ellipse | line | arrow | callout
+    let shapeFilled = false;
+    let shapeWidth = 8;
+    const textStyle = { fontSize: 0, fontWeight: '700', fontStyle: 'normal', align: 'left', strokeWidth: 0, strokeColor: '#000000' };
     let cloneSource = null;
     let cloneSnapshot = null;
     let cloneSnapshotW = 0;
     let cloneSnapshotH = 0;
     let brushColor = '#ff3355';
     let bgColor = '#ffffff';
-    let brushSize = 12;
+    let brushSize = 24;         // across, in pixels of the picture
     let brushHardness = 0.7;
     let brushOpacity = 1;
     let dragging = false;
     let dragStart = null;
     let dragCur = null;
+    let dragSquare = false;     // Shift is down: squares, circles and lines at 45 degrees
     let lastDrawnPt = null;
-
-    // Curves widget state
-    let activeCurveChannel = 'rgb';
-    let draggingCurveIdx = -1;
-
-    // Legacy adjustment keys mapped onto doc.liveAdjustments (preserving tests/ui.test.js IDs)
-    const LEGACY_SLIDERS = [
-        'brightness', 'contrast', 'saturate', 'exposure', 'blur', 'sharpen',
-        'highlights', 'shadows', 'warmth',
-    ];
-    const EXTRA_SLIDERS = [
-        'whites', 'blacks', 'gamma', 'luminosity', 'tint', 'vibrance', 'hue',
-        'hdrLook', 'lutIntensity',
-    ];
-    const EXTRA_SLIDER_IDS = {
-        whites: 'pe-whites',
-        blacks: 'pe-blacks',
-        gamma: 'pe-gamma',
-        luminosity: 'pe-luminosity',
-        tint: 'pe-tint',
-        vibrance: 'pe-vibrance',
-        hue: 'pe-hue',
-        hdrLook: 'pe-hdr-look',
-        lutIntensity: 'pe-lut-strength',
-    };
+    let stroke = null;          // the brush or eraser stroke under way
 
     const TOOL_INFO = {
         move: { name: 'Hand', hint: 'Drag to move around the photo. Scroll to zoom.' },
         'move-layer': { name: 'Move', hint: 'Drag to move the layer or the selected pixels. Alt copies them, arrow keys nudge.' },
         select: { name: 'Select', hint: 'Shift adds, Alt subtracts, both intersect. Drag inside a selection to move it.' },
-        crop: { name: 'Crop', hint: 'Drag over the photo to choose the area to keep.' },
+        crop: { name: 'Crop', hint: 'Drag over the photo or pull the handles. Enter applies.' },
         adjust: { name: 'Adjust', hint: '' },
-        effects: { name: 'Effects', hint: 'Blur, sharpen, denoise, warp and stylize.' },
-        draw: { name: 'Brush', hint: 'Paint on the photo.' },
-        retouch: { name: 'Retouch', hint: 'Heal, clone, dodge, burn, erase or remove red-eye.' },
-        markup: { name: 'Arrow', hint: 'Drag to draw an arrow.' },
-        text: { name: 'Text', hint: 'Click where the text goes, type it, then press Enter.' },
+        effects: { name: 'Effects', hint: '' },
+        draw: { name: 'Brush', hint: '[ and ] change the size, Shift with them the hardness.' },
+        retouch: { name: 'Retouch', hint: '' },
+        fill: { name: 'Fill', hint: '' },
+        markup: { name: 'Shape', hint: 'Drag to draw. Shift keeps it square or at 45°.' },
+        text: { name: 'Text', hint: 'Click where the text goes, or click a text to change or drag it.' },
         sample: { name: 'Sample color', hint: 'Click the photo to pick up a colour.' },
         pen: { name: 'Pen', hint: 'Click for corners, drag for curves, click the first point to close. Ctrl moves points, Alt converts them.' },
-        'ai-tools': { name: 'AI Vision', hint: 'Smart segmentation, background removal and restoration.' },
+        'ai-tools': { name: 'AI Vision', hint: '' },
     };
 
     function getCanvas() {
@@ -251,7 +240,9 @@
     /** The finished picture as a PNG: never the "before" view or the gamut warning. */
     function outputDataUrl() {
         const out = document.createElement('canvas');
+        renderEngine.exact = true;
         renderEngine.renderDocumentToCanvas(doc, out);
+        renderEngine.exact = false;
         return out.toDataURL('image/png');
     }
 
@@ -305,7 +296,7 @@
         if (kind === 'brush') {
             octx.globalAlpha = 0.4;
             octx.lineCap = octx.lineJoin = 'round';
-            octx.lineWidth = brushSize * 2;
+            octx.lineWidth = brushSize;
             octx.strokeStyle = selectDrag.mode === 'subtract' ? '#dc2626' : '#2f80ed';
             octx.stroke(path);
             return;
@@ -323,6 +314,7 @@
         const octx = getOverlayCtx();
         const c = getCanvas();
         if (!ov || !octx || !c || !doc) return;
+        if (currentTool === 'ai-tools') aiPanel.sync();
         syncOverlaySize();
         octx.setTransform(1, 0, 0, 1, 0, 0);
         octx.clearRect(0, 0, ov.width, ov.height);
@@ -364,15 +356,14 @@
             octx.save();
             drawSelectDrag(octx, px);
             octx.restore();
-        } else if (currentTool === 'crop' && dragStart && dragCur) {
-            const x = Math.min(dragStart.x, dragCur.x);
-            const y = Math.min(dragStart.y, dragCur.y);
-            const w = Math.abs(dragCur.x - dragStart.x);
-            const h = Math.abs(dragCur.y - dragStart.y);
-            TransformAnnotate.drawCropOverlay(octx, doc.width, doc.height, { x, y, w, h }, 'thirds', zoom);
-        } else if (currentTool === 'markup' && dragging && dragStart && dragCur) {
-            drawArrow(octx, dragStart, dragCur, brushColor, Math.max(3, brushSize));
-        } else if (currentTool === 'retouch' && retouchMode === 'gradient' && dragging && dragCur) {
+        } else if (currentTool === 'markup' && dragging && dragCur) {
+            const layer = Objects.make('shape', shapeSpec(dragStart, dragCur));
+            const drawn = document.createElement('canvas');
+            drawn.width = layer.width;
+            drawn.height = layer.height;
+            drawn.getContext('2d').putImageData(new ImageData(layer.pixels, layer.width, layer.height), 0, 0);
+            octx.drawImage(drawn, layer.x, layer.y);
+        } else if (currentTool === 'fill' && dragging && dragCur) {
             octx.lineWidth = 2 * px;
             octx.strokeStyle = brushColor;
             octx.beginPath();
@@ -418,25 +409,12 @@
     }
 
     function renderHistogramAndCurves() {
+        const box = el('pe-histogram');
         const c = getCanvas();
-        const context = getCtx();
-        let hist = null;
-        const histCanvas = el('pe-histogram');
-        if (c && context && c.width > 0 && c.height > 0 && ((histCanvas && histCanvas.offsetParent !== null) || (el('pe-curves-canvas')?.offsetParent !== null))) {
-            try {
-                const imgData = context.getImageData(0, 0, c.width, c.height);
-                hist = Histogram.computeHistogram(imgData.data, c.width, c.height);
-                if (histCanvas && histCanvas.offsetParent !== null) {
-                    Histogram.renderHistogramToCanvas(histCanvas, hist, { showClipping: true });
-                }
-            } catch (_) { /* ignore */ }
-        }
-        const curvesCanvas = el('pe-curves-canvas');
-        if (curvesCanvas && doc && curvesCanvas.offsetParent !== null) {
-            const adj = getAdjustments();
-            const pts = (adj.curves && adj.curves[activeCurveChannel]) || Histogram.defaultCurvePoints();
-            Histogram.renderCurveEditorToCanvas(curvesCanvas, pts, hist, activeCurveChannel);
-        }
+        if (!box?.offsetParent || !doc || !c.width || !c.height) return;
+        const histogram = Histogram.computeHistogram(getCtx().getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+        Histogram.renderHistogramToCanvas(box, histogram, { showClipping: true });
+        adjustPanel.drawCurve(histogram);
     }
 
     // ── History Helpers ─────────────────────────────────────────────────────
@@ -467,7 +445,7 @@
         selection = state.selection;
         lastMove = null;
         if (!doc.getActiveLayer()?.mask) editingMask = false;
-        syncInputsFromDoc();
+        adjustPanel.sync();
         syncLayerPropsUi();
         dragStart = dragCur = null;
         refreshPenPanel();
@@ -511,7 +489,7 @@
         el('pe-act-compare')?.setAttribute('aria-pressed', 'false');
         commands.forgetSelection();
         resetHistory(label);
-        syncInputsFromDoc();
+        adjustPanel.sync();
         setActiveTool(currentTool);
         renderCanvas();
         fitImageToScreen();
@@ -625,13 +603,13 @@
 
     // ── Modes: Free Transform, Select and Mask, Color Range ─────────────────
     /** Who gets the pointer and draws over the photo instead of the current tool. */
-    const canvasHolder = () => mode || (currentTool === 'pen' ? pen : null);
+    const canvasHolder = () => mode || (currentTool === 'pen' ? pen : currentTool === 'crop' ? crop : null);
 
-    function setCursor(cursor) {
+    function setCursor(cursor, everywhere = !!mode) {
         const c = getCanvas();
         if (!c) return;
         c.style.cursor = cursor;
-        c.parentElement.style.cursor = mode ? cursor : '';
+        c.parentElement.style.cursor = everywhere ? cursor : '';
     }
 
     const KEEPS_MODE = '.editor-viewport, #photo-editor-tool-options, .editor-caption, .editor-dock__title, .editor-dock__hint, ' +
@@ -695,7 +673,10 @@
             li.addEventListener('click', () => {
                 doc.activeLayerId = layer.id;
                 editingMask = false;
-                syncLayerPropsUi();
+                // Its settings are what there is to change on an adjustment layer
+                if (layer.type === 'adjustment' && !['adjust', 'effects'].includes(currentTool)) setActiveTool('adjust');
+                else if (['text', 'markup', 'draw'].includes(currentTool)) setActiveTool(currentTool);
+                adjustPanel.sync();
                 renderLayerList();
             });
 
@@ -790,299 +771,90 @@
         if (opSlider && active) opSlider.value = String(active.opacity ?? 1);
     }
 
-    // ── Adjustments & Effects Sync ──────────────────────────────────────────
-    function syncInputsFromDoc() {
-        const adj = getAdjustments();
-        for (const key of LEGACY_SLIDERS) {
-            const input = el(`pe-${key}`);
-            if (input) input.value = String(adj[key] ?? (key === 'brightness' || key === 'contrast' || key === 'saturate' ? 1 : 0));
-        }
-        for (const key of EXTRA_SLIDERS) {
-            const input = el(EXTRA_SLIDER_IDS[key]);
-            if (input) input.value = String(adj[key] ?? (key === 'gamma' || key === 'lutIntensity' ? 1 : 0));
-        }
-        const toneMapSel = el('pe-tone-map');
-        if (toneMapSel) toneMapSel.value = adj.hdrToneMap || 'none';
-        const presetInt = el('pe-preset-intensity');
-        if (presetInt) presetInt.value = String(adj.presetIntensity ?? 1);
-        for (const key of ['grayscale', 'sepia', 'invert']) {
-            const btn = el(`pe-${key}`);
-            if (!btn) continue;
-            const on = (adj[key] || 0) > 0;
-            btn.classList.toggle('is-on', on);
-            btn.setAttribute('aria-pressed', String(on));
-        }
-        document.querySelectorAll('.pe-preset-chip').forEach(chip => {
-            const active = adj.preset === chip.dataset.preset;
-            chip.classList.toggle('is-active', active);
-            chip.setAttribute('aria-pressed', String(active));
-        });
+    // ── Adjustments & Effects ───────────────────────────────────────────────
+    /** The adjustment layer in hand, or null when the settings are those of the whole picture. */
+    function adjustmentLayer() {
+        const layer = doc?.getActiveLayer();
+        return layer?.type === 'adjustment' ? layer : null;
     }
 
-    function resetLiveState() {
-        if (!doc) return;
-        doc.liveAdjustments = Layers.defaultAdjustmentParams();
-        syncInputsFromDoc();
+    /** The picture without the settings in hand, small: for the samples of the looks and for Auto Enhance. */
+    function plainThumbnail(side) {
+        const layer = adjustmentLayer();
+        const shown = layer?.visible;
+        if (layer) layer.visible = false;
+        const pixels = compositePixels({ live: !!layer });
+        if (layer) layer.visible = shown;
+        const scale = Math.min(1, side / Math.max(doc.width, doc.height));
+        const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+        const full = canvas(doc.width, doc.height);
+        full.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), doc.width, doc.height), 0, 0);
+        const small = canvas(Math.max(1, Math.round(doc.width * scale)), Math.max(1, Math.round(doc.height * scale)));
+        const context = small.getContext('2d');
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(full, 0, 0, small.width, small.height);
+        return context.getImageData(0, 0, small.width, small.height);
     }
 
-    function clearAiButtonVisuals() {
-        activeAiEffect = null;
-        document.querySelectorAll('.pe-ai-action-btn').forEach(btn => {
-            btn.classList.remove('applied');
-            const badge = btn.querySelector('.ai-applied-badge');
-            if (badge) badge.remove();
-        });
-    }
-
-    function setAiButtonApplied(buttonId) {
-        clearAiButtonVisuals();
-        activeAiEffect = buttonId;
-        const btn = el(buttonId);
-        if (!btn) return;
-        btn.classList.add('applied');
-        if (!btn.querySelector('.ai-applied-badge')) {
-            const badge = document.createElement('span');
-            badge.className = 'ai-applied-badge';
-            badge.innerHTML = '<svg width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 10.5l3.5 3.5L16 5.5"/></svg>';
-            btn.appendChild(badge);
-        }
-    }
-
-    function buildPresetsUi() {
-        const grid = el('pe-presets-grid');
-        if (!grid || grid.childElementCount > 0) return;
-        for (const preset of Presets.EXPRESS_PRESETS) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'pe-preset-chip';
-            btn.dataset.preset = preset.id;
-            btn.textContent = preset.name;
-            btn.setAttribute('aria-pressed', 'false');
-            btn.addEventListener('click', () => {
-                if (!doc) return;
-                pushHistory(`Look: ${preset.name}`);
-                const adj = getAdjustments();
-                adj.preset = adj.preset === preset.id ? 'none' : preset.id;
-                syncInputsFromDoc();
-                renderCanvas();
-            });
-            grid.appendChild(btn);
-        }
-    }
-
-    function buildEffectsPanel() {
-        const host = el('photo-editor-effects');
-        if (!host || host.childElementCount > 0) return;
-
-        const controls = [
-            { title: 'Sharpen & Clarity', items: [
-                { key: 'lumaSharpen', label: 'Luma sharpen', min: 0, max: 2, step: 0.05 },
-                { key: 'clarity', label: 'Clarity', min: -1, max: 1, step: 0.05 },
-                { key: 'texture', label: 'Structure', min: -1, max: 1, step: 0.05 },
-                { key: 'dehaze', label: 'Dehaze', min: -1, max: 1, step: 0.05 },
-                { key: 'highPass', label: 'High pass', min: 0, max: 10, step: 0.5 },
-            ]},
-            { title: 'Denoise & Blur', items: [
-                { key: 'denoiseLuma', label: 'Denoise luma', min: 0, max: 1, step: 0.05 },
-                { key: 'denoiseColor', label: 'Denoise color', min: 0, max: 1, step: 0.05 },
-                { key: 'blurAngle', label: 'Motion angle', min: 0, max: 360, step: 5 },
-            ]},
-            { title: 'Warp & Stylize', items: [
-                { key: 'lensDistortion', label: 'Lens distort', min: -1, max: 1, step: 0.05 },
-                { key: 'swirl', label: 'Swirl', min: -1, max: 1, step: 0.05 },
-                { key: 'pinch', label: 'Pinch / Bulge', min: -1, max: 1, step: 0.05 },
-                { key: 'waveAmp', label: 'Wave', min: 0, max: 20, step: 1 },
-                { key: 'vignette', label: 'Vignette', min: -1, max: 1, step: 0.05 },
-                { key: 'grain', label: 'Film grain', min: 0, max: 1, step: 0.05 },
-                { key: 'chromaticAberration', label: 'Chroma shift', min: 0, max: 10, step: 0.5 },
-                { key: 'pixelate', label: 'Pixelate', min: 0, max: 32, step: 1 },
-                { key: 'oilPaint', label: 'Oil paint', min: 0, max: 4, step: 1 },
-                { key: 'emboss', label: 'Emboss', min: 0, max: 1, step: 0.05 },
-                { key: 'halftone', label: 'Halftone', min: 0, max: 1, step: 0.05 },
-                { key: 'posterize', label: 'Posterize', min: 0, max: 16, step: 1 },
-            ]},
-        ];
-
-        const blurRow = document.createElement('label');
-        blurRow.className = 'pe-control-row';
-        blurRow.textContent = 'Blur mode ';
-        const blurSel = document.createElement('select');
-        blurSel.setAttribute('aria-label', 'Blur mode');
-        for (const m of ['gaussian', 'box', 'motion', 'radial', 'surface', 'bokeh']) {
-            blurSel.add(new Option(m.charAt(0).toUpperCase() + m.slice(1), m));
-        }
-        blurSel.addEventListener('change', () => {
-            if (!doc) return;
-            pushHistory('Blur mode');
-            getAdjustments().blurMode = blurSel.value;
+    const adjustPanel = Adjust.createAdjust({
+        ready: () => !!doc,
+        params: () => adjustmentLayer()?.params || getAdjustments(),
+        targetName: () => adjustmentLayer()?.name || '',
+        pushHistory,
+        render: ({ sliding }) => {
+            renderEngine.coarse = sliding;
             renderCanvas();
-        });
-        blurRow.appendChild(blurSel);
-        host.appendChild(blurRow);
-
-        const edgeRow = document.createElement('label');
-        edgeRow.className = 'pe-control-row';
-        edgeRow.textContent = 'Edge detect ';
-        const edgeSel = document.createElement('select');
-        edgeSel.setAttribute('aria-label', 'Edge detect');
-        for (const [val, lbl] of [['none', 'None'], ['sobel', 'Sobel'], ['canny', 'Canny']]) {
-            edgeSel.add(new Option(lbl, val));
-        }
-        edgeSel.addEventListener('change', () => {
+            renderEngine.coarse = false;
+        },
+        settled: () => { if (renderEngine.usedCoarse && doc) renderCanvas(); renderEngine.usedCoarse = false; },
+        shown: () => renderHistogramAndCurves(),
+        contentKey: () => `${docSession}:${doc?.layers.length}:${doc?.width}:${doc?.height}:${adjustmentLayer()?.id}`,
+        thumbnail: plainThumbnail,
+        shortSide: () => (doc ? Math.min(doc.width, doc.height) : 100),
+        toLayer: () => {
             if (!doc) return;
-            pushHistory('Edge detect');
-            getAdjustments().edgeDetect = edgeSel.value;
+            pushHistory('New adjustment layer');
+            const layer = Layers.createAdjustmentLayer({ name: 'Adjustments', params: getAdjustments() });
+            doc.liveAdjustments = Layers.defaultAdjustmentParams();
+            doc.layers.push(layer);
+            doc.activeLayerId = layer.id;
             renderCanvas();
-        });
-        edgeRow.appendChild(edgeSel);
-        host.appendChild(edgeRow);
-
-        for (const group of controls) {
-            const sec = document.createElement('div');
-            sec.className = 'pe-section';
-            const h3 = document.createElement('h3');
-            h3.className = 'pe-section__title';
-            h3.textContent = group.title;
-            sec.appendChild(h3);
-            for (const item of group.items) {
-                const label = document.createElement('label');
-                label.className = 'pe-control-row';
-                const span = document.createElement('span');
-                span.textContent = item.label;
-                const input = document.createElement('input');
-                input.type = 'range';
-                input.min = String(item.min);
-                input.max = String(item.max);
-                input.step = String(item.step);
-                input.value = '0';
-                let sliding = false;
-                input.addEventListener('input', () => {
-                    if (!doc) return;
-                    if (!sliding) { pushHistory(item.label); sliding = true; }
-                    getAdjustments()[item.key] = Number(input.value);
-                    renderCanvas();
-                });
-                input.addEventListener('change', () => { sliding = false; });
-                label.append(span, input);
-                sec.appendChild(label);
+            adjustPanel.sync();
+        },
+        askForLut: async () => {
+            try {
+                return (await window.electronAPI.editorLoadLutDialog())?.text;
+            } catch (error) {
+                window.showToast(`LUT failed: ${error.message}`, 'error');
+                return null;
             }
-            host.appendChild(sec);
-        }
-    }
+        },
+    });
 
-    function buildAiPanel() {
-        const host = el('photo-editor-ai');
-        if (!host || host.childElementCount > 0) return;
-
-        const statusRow = document.createElement('div');
-        statusRow.className = 'pe-ai-status';
-        const statusText = document.createElement('span');
-        statusText.id = 'pe-ai-status-text';
-        const dot = document.createElement('span');
-        dot.className = 'pe-ai-dot';
-        dot.id = 'pe-ai-dot';
-        statusText.append(dot, document.createTextNode('Checking vision service…'));
-        const refreshBtn = document.createElement('button');
-        refreshBtn.type = 'button';
-        refreshBtn.className = 'pe-chip-btn';
-        refreshBtn.textContent = 'Check';
-        refreshBtn.addEventListener('click', refreshAiStatus);
-        statusRow.append(statusText, refreshBtn);
-
-        const progressWrap = document.createElement('div');
-        progressWrap.className = 'pe-ai-progress';
-        progressWrap.id = 'pe-ai-progress';
-        progressWrap.hidden = true;
-        const progressBar = document.createElement('div');
-        progressBar.className = 'pe-ai-progress__bar';
-        progressBar.style.width = '0%';
-        progressWrap.appendChild(progressBar);
-        const cancelBtn = document.createElement('button');
-        cancelBtn.type = 'button';
-        cancelBtn.id = 'pe-ai-cancel';
-        cancelBtn.dataset.aiCancel = '';
-        cancelBtn.className = 'pe-chip-btn';
-        cancelBtn.textContent = 'Cancel';
-        cancelBtn.hidden = !aiBusy;
-        cancelBtn.addEventListener('click', () => aiController.cancelActiveJob());
-
-        const bgModelRow = document.createElement('label');
-        bgModelRow.className = 'pe-control-row';
-        bgModelRow.textContent = 'BG model ';
-        const bgModelSelect = document.createElement('select');
-        bgModelSelect.id = 'pe-ai-bg-model';
-        bgModelSelect.setAttribute('aria-label', 'Background removal model');
-        bgModelSelect.add(new Option('BiRefNet-Lite', 'birefnet-lite'));
-        bgModelSelect.add(new Option('RMBG-2.0', 'rmbg-2.0'));
-        bgModelSelect.value = 'birefnet-lite';
-        bgModelRow.appendChild(bgModelSelect);
-
-        const actions = [
-            ['Remove background', commit => aiController.removeBackground(doc, { model: bgModelSelect.value || 'birefnet-lite', commit })],
-            ['Smart upscale', async commit => {
-                await aiController.upscaleDocument(doc, compositePixels({ live: false }), { scale: 2, commit });
-                selection = new SelMod.SelectionMask(doc.width, doc.height);
-                renderCanvas();
-                fitImageToScreen();
-            }],
-            ['Enhance details', commit => aiController.enhanceToLayer(doc, compositePixels({ live: false }), 'enhance.detail', 'Enhance details', { commit })],
-            ['AI denoise', commit => aiController.enhanceToLayer(doc, compositePixels({ live: false }), 'enhance.denoise', 'AI denoise', { commit })],
-            ['Restore faces', commit => aiController.enhanceToLayer(doc, compositePixels({ live: false }), 'face.restore', 'Restore faces', { commit })],
-            ['Depth bokeh', async commit => {
-                await aiController.estimateDepthForBokeh(doc, compositePixels({ live: false }), { commit });
-                syncInputsFromDoc();
-            }],
-            ['Inpaint selection', inpaintSelection],
-        ];
-
-        const sec = document.createElement('div');
-        sec.className = 'pe-section';
-        for (const [label, run] of actions) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'pe-chip-btn';
-            btn.dataset.aiAction = label;
-            btn.textContent = label;
-            btn.addEventListener('click', () => runAiAction(label, run));
-            sec.appendChild(btn);
-        }
-
-        const promptRow = document.createElement('div');
-        promptRow.className = 'pe-section';
-        const promptIn = document.createElement('input');
-        promptIn.type = 'text';
-        promptIn.placeholder = 'Object prompt (SAM3)…';
-        promptIn.setAttribute('aria-label', 'Object prompt');
-        const segBtn = document.createElement('button');
-        segBtn.type = 'button';
-        segBtn.className = 'pe-chip-btn pe-btn-accent';
-        segBtn.textContent = 'Select object';
-        segBtn.dataset.aiAction = 'Select object';
-        segBtn.addEventListener('click', () => {
-            const text = promptIn.value.trim();
-            if (!text) return;
-            runAiAction('Select object', async (commit, check) => {
-                const { mask8 } = await aiController.runSamSegmentation(doc, visiblePixels(), { text });
-                check();
-                if (!mask8.some(v => v >= 128)) throw new Error('nothing in the photo matches');
-                applySelection(mask8, 'Select object', selectBoolean);
-            });
-        });
-        promptIn.addEventListener('keydown', e => { if (e.key === 'Enter') segBtn.click(); });
-        promptRow.append(promptIn, segBtn);
-
-        host.append(statusRow, progressWrap, cancelBtn, promptRow, bgModelRow, sec);
-        if (window.electronAPI?.onAiProgress) {
-            window.electronAPI.onAiProgress(data => {
-                const pct = typeof data?.pct === 'number'
-                    ? Math.min(100, Math.max(0, data.pct))
-                    : (typeof data?.progress === 'number' ? Math.min(1, Math.max(0, data.progress)) * 100 : null);
-                if (pct !== null && aiBusy) {
-                    progressBar.style.width = `${Math.round(pct)}%`;
-                }
-            });
-        }
-    }
+    // ── AI Vision ───────────────────────────────────────────────────────────
+    const aiPanel = VE.AiPanel.createAiPanel({
+        ai: aiController,
+        getDoc: () => doc,
+        pixels: () => compositePixels({ live: false }),
+        area: () => selectedArea()?.clone() || null,
+        hasArea: () => !!selectedArea(),
+        busy: () => aiBusy,
+        run: runAiAction,
+        removeSelected: inpaintSelection,
+        adjusted: () => adjustPanel.sync(),
+        resized: () => {
+            selection = new SelMod.SelectionMask(doc.width, doc.height);
+            renderCanvas();
+            fitImageToScreen();
+        },
+        selectWords: async (text, check) => {
+            if (!text) throw new Error('say what to select first');
+            const { mask8 } = await aiController.runSamSegmentation(doc, visiblePixels(), { text });
+            check();
+            if (!mask8.some(v => v >= 128)) throw new Error('nothing in the photo matches');
+            applySelection(mask8, 'Select object', selectBoolean);
+        },
+    });
 
     /**
      * Run one AI job at a time. `run(commit, check)` calls `commit()` when its result is ready: it records the undo
@@ -1124,6 +896,7 @@
         } finally {
             aiBusy = false;
             setBusy(false);
+            aiPanel.sync();
         }
     }
 
@@ -1132,16 +905,6 @@
         if (!area.hasSelection()) throw new Error('Make a selection first');
         await aiController.inpaintSelection(doc, compositePixels({ live: false }), area.clone(), { commit });
         selection.clear();
-    }
-
-    async function refreshAiStatus() {
-        const dot = el('pe-ai-dot');
-        const text = el('pe-ai-status-text');
-        if (!dot || !text) return;
-        const st = await aiController.refreshStatus();
-        const online = !!st?.vision;
-        dot.classList.toggle('is-online', online);
-        text.lastChild.textContent = online ? 'Vision service online' : 'Vision service offline';
     }
 
     // ── Viewport Framing & Coordinate Mapping ───────────────────────────────
@@ -1157,6 +920,7 @@
     function applyCanvasTransform() {
         const c = getCanvas();
         if (c) c.style.transform = `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`;
+        syncIndicator();
         renderOverlay();
     }
 
@@ -1180,6 +944,15 @@
         applyCanvasTransform();
     }
 
+    let cursorIndicator = null;
+
+    /** The ring at the pointer: as large as the brush for the tools that have one, else the size from Settings. */
+    function syncIndicator() {
+        if (!cursorIndicator) return;
+        const brush = !mode && (['draw', 'retouch'].includes(currentTool) || (currentTool === 'select' && selectMode === 'brush'));
+        cursorIndicator.style.setProperty('--indicator-size', `${brush ? Math.max(3, brushSize * zoom) : indicatorSize}px`);
+    }
+
     // ── Tool Options Panel ──────────────────────────────────────────────────
     function toolOptionsHost() {
         return el('photo-editor-tool-options');
@@ -1190,21 +963,141 @@
         if (host) host.innerHTML = html || '';
     }
 
-    function showCropControls() {
-        setToolOptions('');
-        Panel.buttons(toolOptionsHost(), [
-            ['Apply Crop', applyCrop, { accent: true }],
-            ['Cancel', () => { dragStart = dragCur = null; renderOverlay(); setActiveTool('move'); }],
-        ]);
+    const setHardness = value => { brushHardness = Math.min(1, Math.max(0, value)); };
+    const asPercent = value => `${Math.round(value * 100)}%`;
+    const BRUSH_MAX = 500;
+
+    /** The sliders of a brush; `strength` names the last one, or leaves it out. */
+    function addBrushSliders(host, { hardness = true, strength = 'Opacity' } = {}) {
+        Panel.slider(host, 'Size', {
+            label: 'Brush size', min: 1, max: BRUSH_MAX, value: brushSize, set: v => { brushSize = v; syncIndicator(); },
+        });
+        if (hardness) Panel.slider(host, 'Hardness', { min: 0, max: 1, step: 0.01, value: brushHardness, format: asPercent, set: setHardness });
+        if (strength) Panel.slider(host, strength, { min: 0.01, max: 1, step: 0.01, value: brushOpacity, format: asPercent, set: v => { brushOpacity = v; } });
     }
 
-    /** Colour and size for the tools that draw; `label` names the size. */
-    function showBrushControls(label, max = 80) {
+    function addColors(host, { background = true } = {}) {
+        Panel.color(host, 'Color', { label: 'Brush color', value: brushColor, set: v => { brushColor = v; } });
+        if (background) Panel.color(host, 'Background', { label: 'Background color', value: bgColor, set: v => { bgColor = v; } });
+    }
+
+    function showBrushControls() {
         setToolOptions('');
         const host = toolOptionsHost();
-        Panel.color(host, 'Color', { label: 'Brush color', value: brushColor, set: v => { brushColor = v; } });
-        Panel.color(host, 'Background', { label: 'Background color', value: bgColor, set: v => { bgColor = v; } });
-        Panel.slider(host, label, { label: 'Brush size', min: 1, max, value: brushSize, set: v => { brushSize = v; } });
+        addColors(host);
+        addBrushSliders(host);
+        if (editingMask) Panel.note(host, 'Painting on the layer mask: dark hides, light shows.');
+    }
+
+    function showFillControls() {
+        setToolOptions('');
+        const host = toolOptionsHost();
+        Panel.select(host, 'Fill', {
+            label: 'Fill mode', value: fillMode, set: value => { fillMode = value; showFillControls(); },
+            options: [['bucket', 'Paint bucket'], ['linear', 'Linear gradient'], ['radial', 'Radial gradient']],
+        });
+        addColors(host);
+        if (fillMode === 'bucket') {
+            Panel.slider(host, 'Tolerance', { label: 'Fill tolerance', max: 255, value: fillTolerance, set: v => { fillTolerance = v; } });
+            Panel.checkbox(host, 'Contiguous', { value: fillContiguous, set: v => { fillContiguous = v; } });
+        } else Panel.checkbox(host, 'Fade to nothing', { value: fillFades, set: v => { fillFades = v; } });
+        Panel.slider(host, 'Opacity', { min: 0.01, max: 1, step: 0.01, value: brushOpacity, format: asPercent, set: v => { brushOpacity = v; } });
+        Panel.note(host, fillMode === 'bucket' ? 'Click where the color goes.' : 'Drag from the first color to the second.');
+    }
+
+    // ── Text and shapes: the panel changes the layer in hand, or what the next one starts with ──
+    const activeOf = type => {
+        const layer = doc?.getActiveLayer();
+        return layer?.type === type ? layer : null;
+    };
+
+    let editedObject = null;    // the layer and setting that already have their undo step
+    function changeObject(type, changes) {
+        const layer = activeOf(type);
+        if (!layer || layer.locked) return;
+        const what = `${layer.id}:${Object.keys(changes)}`;
+        if (editedObject !== `${what}:${history.snapshotId}`) pushHistory(type === 'text' ? 'Edit text' : 'Edit shape');
+        editedObject = `${what}:${history.snapshotId}`;
+        Objects.change(layer, changes);
+        renderCanvas();
+    }
+
+    function shapeSpec(from, to) {
+        const reach = { x: to.x - from.x, y: to.y - from.y };
+        if (dragSquare) {
+            if (shapeKind === 'line' || shapeKind === 'arrow') {
+                const step = Math.PI / 4, length = Math.hypot(reach.x, reach.y), angle = Math.round(Math.atan2(reach.y, reach.x) / step) * step;
+                Object.assign(reach, { x: length * Math.cos(angle), y: length * Math.sin(angle) });
+            } else {
+                const side = Math.max(Math.abs(reach.x), Math.abs(reach.y));
+                Object.assign(reach, { x: Math.sign(reach.x || 1) * side, y: Math.sign(reach.y || 1) * side });
+            }
+        }
+        return {
+            kind: shapeKind, x1: from.x, y1: from.y, x2: from.x + reach.x, y2: from.y + reach.y,
+            strokeColor: brushColor, fillColor: shapeFilled ? bgColor : 'transparent', strokeWidth: shapeWidth,
+        };
+    }
+
+    const SHAPES = [['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['line', 'Line'], ['arrow', 'Arrow'], ['callout', 'Callout']];
+
+    function showShapeControls() {
+        setToolOptions('');
+        const host = toolOptionsHost();
+        const layer = activeOf('shape');
+        if (layer) {
+            const { kind, strokeColor, fillColor, strokeWidth } = layer.shapeMeta;
+            shapeKind = kind;
+            brushColor = strokeColor;
+            shapeWidth = strokeWidth;
+            shapeFilled = !['transparent', 'none', ''].includes(fillColor);
+            if (shapeFilled) bgColor = fillColor;
+        }
+        Panel.select(host, 'Shape', { options: SHAPES, value: shapeKind, set: v => { shapeKind = v; changeObject('shape', { kind: v }); showShapeControls(); } });
+        Panel.color(host, 'Line color', { value: brushColor, set: v => { brushColor = v; changeObject('shape', { strokeColor: v }); } });
+        Panel.slider(host, 'Line width', { min: 1, max: 100, value: shapeWidth, set: v => { shapeWidth = v; changeObject('shape', { strokeWidth: v }); } });
+        if (!['line', 'arrow'].includes(shapeKind)) {
+            Panel.checkbox(host, 'Filled', { value: shapeFilled, set: v => {
+                shapeFilled = v;
+                changeObject('shape', { fillColor: v ? bgColor : 'transparent' });
+                showShapeControls();
+            } });
+            if (shapeFilled) Panel.color(host, 'Fill color', { value: bgColor, set: v => { bgColor = v; changeObject('shape', { fillColor: v }); } });
+        }
+        if (layer?.shapeMeta.kind === 'callout') {
+            Panel.text(host, 'Label', { value: layer.shapeMeta.label, set: v => changeObject('shape', { label: v }) });
+        }
+        if (layer) Panel.note(host, 'These settings change the shape in hand. Drag to draw another one.');
+    }
+
+    const defaultFontSize = () => textStyle.fontSize || Math.max(16, Math.round(doc.width / 20));
+
+    function showTextControls() {
+        setToolOptions('');
+        const host = toolOptionsHost();
+        const layer = activeOf('text');
+        const style = layer ? layer.textMeta : { ...textStyle, fontSize: doc ? defaultFontSize() : 32, color: brushColor };
+        const set = (key, remember = true) => value => {
+            if (remember) textStyle[key] = value;
+            changeObject('text', { [key]: value });
+        };
+        if (layer) {
+            selectedFont = style.fontFamily;
+            const fonts = el('font-select');
+            if (![...fonts.options].some(option => option.value === selectedFont)) fonts.add(new Option(selectedFont, selectedFont));
+            fonts.value = selectedFont;
+            Panel.text(host, 'Text', { lines: 3, value: style.text, set: set('text', false) });
+        }
+        Panel.slider(host, 'Size', {
+            label: 'Text size', min: 6, max: doc ? Math.max(200, Math.round(doc.height / 2)) : 200, value: Math.round(style.fontSize), set: set('fontSize'),
+        });
+        Panel.color(host, 'Color', { label: 'Text color', value: ColorEngine.rgbToHex(...ColorEngine.hexToRgb(style.color)), set: v => { brushColor = v; changeObject('text', { color: v }); } });
+        Panel.checkbox(host, 'Bold', { value: Number(style.fontWeight) >= 600, set: on => set('fontWeight')(on ? '700' : '400') });
+        Panel.checkbox(host, 'Italic', { value: style.fontStyle === 'italic', set: on => set('fontStyle')(on ? 'italic' : 'normal') });
+        Panel.select(host, 'Alignment', { options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], value: style.align, set: set('align') });
+        Panel.slider(host, 'Outline', { max: 40, value: style.strokeWidth, set: set('strokeWidth') });
+        Panel.color(host, 'Outline color', { value: /^#/.test(style.strokeColor) ? style.strokeColor : '#000000', set: set('strokeColor') });
+        if (layer) Panel.note(host, 'These settings change the text in hand. Click elsewhere to add another one.');
     }
 
     function showSelectControls() {
@@ -1225,7 +1118,7 @@
             Panel.slider(host, 'Tolerance', { label: 'Selection tolerance', min: 1, max: 120, value: selectTolerance, set: v => { selectTolerance = v; } });
         }
         if (selectMode === 'wand') Panel.checkbox(host, 'Contiguous', { value: selectContiguous, set: v => { selectContiguous = v; } });
-        if (selectMode === 'brush') Panel.slider(host, 'Size', { label: 'Brush size', min: 1, max: 80, value: brushSize, set: v => { brushSize = v; } });
+        if (selectMode === 'brush') addBrushSliders(host, { strength: '' });
         else Panel.slider(host, 'Feather', { label: 'Selection feather', max: 50, value: selectFeather, set: v => { selectFeather = v; } });
         Panel.buttons(host, [
             ['Invert', () => commands.run('inverse')], ['Clear', () => commands.run('deselect')], ['To mask', () => commands.run('to-mask')],
@@ -1293,39 +1186,51 @@
         for (const chip of chips.children) chip.dataset.aiAction = 'Object selection';
     }
 
+    /** The retouch tools: name, hint, and what their last slider is called (`null`: it has none). */
+    const RETOUCH = {
+        eraser: ['Eraser', 'Rub out the pixels of the layer.', 'Opacity'],
+        remove: ['Remove object', 'Paint over what should go. Vision fills it in.', null],
+        heal: ['Spot heal', 'Click or paint over a blemish.', null],
+        clone: ['Clone stamp', 'Alt-click the area to copy from, then paint.', 'Opacity'],
+        redeye: ['Red-eye', 'Click a red eye.', null],
+        dodge: ['Dodge', 'Paint to lighten.', 'Strength'],
+        burn: ['Burn', 'Paint to darken.', 'Strength'],
+        saturate: ['Saturate', 'Paint to strengthen the colors.', 'Strength'],
+        desaturate: ['Desaturate', 'Paint to weaken the colors.', 'Strength'],
+        blur: ['Blur', 'Paint to soften.', 'Strength'],
+        sharpen: ['Sharpen', 'Paint to sharpen.', 'Strength'],
+        smudge: ['Smudge', 'Drag to smear the pixels.', 'Strength'],
+        push: ['Push', 'Drag to push the pixels.', 'Strength'],
+        bloat: ['Bloat', 'Hold and move to swell what is under the brush.', 'Strength'],
+        pucker: ['Pucker', 'Hold and move to shrink what is under the brush.', 'Strength'],
+        twirl: ['Twirl', 'Hold and move to turn what is under the brush.', 'Strength'],
+    };
+    const LIQUIFY = ['push', 'bloat', 'pucker', 'twirl'];
+
     function showRetouchControls() {
         setToolOptions('');
         const host = toolOptionsHost();
-        if (!host) return;
-
         Panel.select(host, 'Tool', {
-            label: 'Retouch tool', value: retouchMode, set: v => { retouchMode = v; },
-            options: [
-                ['eraser', 'Eraser'], ['heal', 'Spot heal'], ['clone', 'Clone stamp'], ['dodge', 'Dodge'], ['burn', 'Burn'],
-                ['sponge', 'Sponge'], ['smudge', 'Smudge'], ['redeye', 'Red-eye'], ['gradient', 'Gradient'],
-            ],
+            label: 'Retouch tool', value: retouchMode, set: v => { retouchMode = v; showRetouchControls(); },
+            options: Object.entries(RETOUCH).map(([key, [name]]) => [key, name]),
         });
-        Panel.slider(host, 'Size', { label: 'Retouch size', min: 2, max: 80, value: brushSize, set: v => { brushSize = v; } });
-    }
-
-    // ── Crop, Text, Arrow ───────────────────────────────────────────────────
-    function applyCrop() {
-        if (!doc || !dragStart || !dragCur) return;
-        const x = Math.max(0, Math.min(dragStart.x, dragCur.x));
-        const y = Math.max(0, Math.min(dragStart.y, dragCur.y));
-        const w = Math.min(doc.width - x, Math.abs(dragCur.x - dragStart.x));
-        const h = Math.min(doc.height - y, Math.abs(dragCur.y - dragStart.y));
-        if (w < 8 || h < 8) {
-            if (window.showToast) window.showToast('Selection too small', 'warning');
-            return;
+        const [, hint, strength] = RETOUCH[retouchMode];
+        if (retouchMode === 'dodge' || retouchMode === 'burn') {
+            Panel.select(host, 'Tones', {
+                value: retouchTones, set: v => { retouchTones = v; },
+                options: [['shadows', 'Shadows'], ['midtones', 'Midtones'], ['highlights', 'Highlights']],
+            });
         }
-        pushHistory('Crop');
-        dragStart = dragCur = null;
-        setToolOptions('');
-        cropDocument(x, y, w, h);
-        if (window.showToast) window.showToast('Cropped', 'success');
+        addBrushSliders(host, { hardness: !['remove', 'redeye', ...LIQUIFY].includes(retouchMode), strength });
+        Panel.note(host, hint);
+        if (retouchMode === 'remove') {
+            const cancel = Panel.buttons(host, [['Cancel', () => aiController.cancelActiveJob()]]).firstChild;
+            cancel.dataset.aiCancel = '';
+            cancel.hidden = !aiBusy;
+        }
     }
 
+    // ── Text and painting ───────────────────────────────────────────────────
     function ensureActiveRasterLayer() {
         let layer = doc?.getActiveLayer();
         if (!layer || layer.type !== 'raster') {
@@ -1344,56 +1249,30 @@
         input.style.left = `${screenEv.clientX}px`;
         input.style.top = `${screenEv.clientY}px`;
         document.body.appendChild(input);
-        setTimeout(() => input.focus(), 0);
+        input.focus();
+        // The press that got us here would take the focus away again
+        window.addEventListener('mousedown', event => event.preventDefault(), { once: true, capture: true });
 
-        const commit = () => {
+        let over = false;   // taking the box away makes it lose the focus, which ends it too
+        const end = keep => {
+            if (over) return;
+            over = true;
             const text = input.value.trim();
             input.remove();
-            if (!text) return;
+            if (!text || !keep) return;
             pushHistory('Text');
-            const fontPx = Math.max(16, Math.round(doc.width / 30)) + (brushSize * 2);
-            const layer = Layers.createTextLayer({
-                name: text.slice(0, 18),
-                text,
-                tx: pt.x,
-                ty: pt.y,
-                fontFamily: selectedFont,
-                fontSize: fontPx,
-                color: brushColor,
-                width: doc.width,
-                height: doc.height,
-            });
-            doc.addLayer(layer, true);
+            doc.addLayer(Objects.make('text', {
+                ...textStyle, text, tx: pt.x, ty: pt.y, fontFamily: selectedFont, fontSize: defaultFontSize(), color: brushColor,
+            }, { name: text.slice(0, 24) }), true);
+            showTextControls();
             renderCanvas();
-            if (window.showToast) window.showToast('Text added', 'success');
         };
         input.addEventListener('keydown', e => {
-            if (e.key === 'Enter') commit();
-            if (e.key === 'Escape') input.remove();
+            if (e.key === 'Enter') end(true);
+            if (e.key === 'Escape') end(false);
             e.stopPropagation();
         });
-        input.addEventListener('blur', () => { if (document.body.contains(input)) commit(); });
-    }
-
-    function drawArrow(context, from, to, color, width) {
-        const head = Math.max(12, width * 3.5);
-        const angle = Math.atan2(to.y - from.y, to.x - from.x);
-        context.save();
-        context.strokeStyle = color;
-        context.fillStyle = color;
-        context.lineWidth = width;
-        context.lineCap = 'round';
-        context.beginPath();
-        context.moveTo(from.x, from.y);
-        context.lineTo(to.x, to.y);
-        context.stroke();
-        context.beginPath();
-        context.moveTo(to.x, to.y);
-        context.lineTo(to.x - head * Math.cos(angle - Math.PI / 7), to.y - head * Math.sin(angle - Math.PI / 7));
-        context.lineTo(to.x - head * Math.cos(angle + Math.PI / 7), to.y - head * Math.sin(angle + Math.PI / 7));
-        context.closePath();
-        context.fill();
-        context.restore();
+        input.addEventListener('blur', () => end(true));
     }
 
     // ── Selecting ───────────────────────────────────────────────────────────
@@ -1456,7 +1335,7 @@
         const mask = new Uint8Array(doc.width * doc.height);
         points.forEach((p, i) => {
             const from = points[Math.max(0, i - 1)];
-            SelectTools.paintSelectionBrush(mask, doc.width, doc.height, from.x, from.y, p.x, p.y, { radius: brushSize, hardness: brushHardness });
+            SelectTools.paintSelectionBrush(mask, doc.width, doc.height, from.x, from.y, p.x, p.y, { radius: brushSize / 2, hardness: brushHardness });
         });
         return mask;
     }
@@ -1465,6 +1344,12 @@
         const drag = selectDrag;
         selectDrag = null;
         const { width: w, height: h } = doc;
+        if (drag.removes) {
+            const area = new SelMod.SelectionMask(w, h, paintSelection(drag.points));
+            renderOverlay();
+            runAiAction('Remove object', commit => aiController.inpaintSelection(doc, compositePixels({ live: false }), area, { commit }));
+            return;
+        }
         if (drag.kind === 'brush') {
             applySelection(paintSelection(drag.points), quickMask ? 'Quick mask' : SELECT_LABELS.brush, drag.mode);
             return;
@@ -1593,19 +1478,22 @@
         return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
     };
 
-    function paintStroke(points) {
+    const selectedArea = () => (selection?.hasSelection() ? selection : null);
+
+    /** True, with a word about it, when the layer in hand cannot be painted on. */
+    function refusesPaint() {
+        const locked = !!doc.getActiveLayer()?.locked;
+        if (locked) window.showToast('This layer is locked', 'info');
+        return locked;
+    }
+
+    function beginStroke(erase) {
         const active = doc.getActiveLayer();
-        if (editingMask && active?.mask) {
+        const onMask = editingMask && !!active?.mask;
+        stroke = new PaintRetouch.BrushStroke(onMask ? active : ensureActiveRasterLayer(), {
+            size: brushSize, hardness: brushHardness, opacity: brushOpacity, color: brushColor, onMask,
             // On a mask, a dark colour hides and a light one shows
-            PaintRetouch.stampBrushStroke(active, points, { editMask: true, erase: brushIsDark(), size: brushSize * 2, hardness: brushHardness });
-            return;
-        }
-        PaintRetouch.stampBrushStroke(ensureActiveRasterLayer(), points, {
-            size: brushSize * 2,
-            color: brushColor,
-            hardness: brushHardness,
-            opacity: brushOpacity,
-            selectionMask: selection && selection.hasSelection() ? selection : null,
+            erase: onMask ? erase || brushIsDark() : erase, selection: selectedArea(),
         });
     }
 
@@ -1636,11 +1524,21 @@
             return;
         }
 
-        if (currentTool === 'crop' || currentTool === 'markup') {
+        if (currentTool === 'markup' || (currentTool === 'fill' && fillMode !== 'bucket')) {
+            if (currentTool === 'fill' && refusesPaint()) return;
             dragging = true;
             dragStart = pt;
-            dragCur = pt;
-            renderOverlay();
+            dragCur = null;
+            return;
+        }
+
+        if (currentTool === 'fill') {
+            if (refusesPaint() || pt.x < 0 || pt.y < 0 || pt.x >= doc.width || pt.y >= doc.height) return;
+            pushHistory('Paint bucket');
+            PaintRetouch.floodFillBucket(ensureActiveRasterLayer(), pt.x, pt.y, {
+                color: brushColor, tolerance: fillTolerance, contiguous: fillContiguous, opacity: brushOpacity, selectionMask: selectedArea(),
+            });
+            renderCanvas();
             return;
         }
 
@@ -1656,15 +1554,17 @@
                 renderOverlay();
                 return;
             }
+            if (refusesPaint()) return;
             dragging = true;
             pushHistory(editingMask ? 'Paint mask' : 'Brush');
-            lastDrawnPt = pt;
-            paintStroke([pt]);
+            beginStroke(false);
+            stroke.to(pt.x, pt.y);
             renderCanvas();
             return;
         }
 
         if (currentTool === 'retouch') {
+            if (refusesPaint()) return;
             if (retouchMode === 'clone') {
                 if (ev.altKey) {
                     cloneSource = pt;
@@ -1676,78 +1576,70 @@
                     return;
                 }
             }
+            if (retouchMode === 'remove') {
+                if (aiBusy) { window.showToast('Another AI job is still running', 'info'); return; }
+                selectDrag = { kind: 'brush', mode: 'subtract', removes: true, start: pt, cur: pt, points: [pt], dx: 0, dy: 0 };
+                renderOverlay();
+                return;
+            }
             dragging = true;
             dragStart = pt;
-            dragCur = null;
             lastDrawnPt = pt;
-            if (retouchMode === 'gradient') return;
-            pushHistory(RETOUCH_LABELS[retouchMode]);
+            pushHistory(RETOUCH[retouchMode][0]);
+            if (retouchMode === 'eraser') beginStroke(true);
             if (retouchMode === 'clone') {
                 const layer = ensureActiveRasterLayer();
-                cloneSnapshot = layer.pixels ? new Uint8ClampedArray(layer.pixels) : null;
+                cloneSnapshot = new Uint8ClampedArray(layer.pixels);
                 cloneSnapshotW = layer.width;
                 cloneSnapshotH = layer.height;
             }
-            applyRetouchDab(pt);
+            retouchTo(pt);
             renderCanvas();
             return;
         }
 
-        if (currentTool === 'text') placeTextAt(pt, ev);
+        if (currentTool === 'text') {
+            const layer = Objects.hit(doc, 'text', pt);
+            if (!layer) { placeTextAt(pt, ev); return; }
+            doc.activeLayerId = layer.id;
+            showTextControls();
+            renderLayerList();
+            moveDrag = { start: pt, duplicate: ev.altKey, session: null, dx: 0, dy: 0 };
+        }
     }
 
-    const RETOUCH_LABELS = {
-        eraser: 'Eraser', heal: 'Spot heal', clone: 'Clone stamp', dodge: 'Dodge', burn: 'Burn', sponge: 'Sponge',
-        smudge: 'Smudge', redeye: 'Red-eye', gradient: 'Gradient',
-    };
+    /** Take the retouch tool from the last point to this one, without gaps when the pointer is fast. */
+    function retouchTo(pt) {
+        if (retouchMode === 'eraser') { stroke.to(pt.x, pt.y); return; }
+        const from = lastDrawnPt;
+        const distance = Math.hypot(pt.x - from.x, pt.y - from.y);
+        if (retouchMode === 'redeye' && distance < brushSize / 2 && distance > 0) return;
+        const steps = Math.max(1, Math.min(60, Math.ceil(distance / Math.max(1, brushSize * 0.2))));
+        for (let i = 1; i <= steps; i++) {
+            const next = { x: from.x + ((pt.x - from.x) * i) / steps, y: from.y + ((pt.y - from.y) * i) / steps };
+            retouchDab(next, lastDrawnPt);
+            lastDrawnPt = next;
+        }
+    }
 
-    function applyRetouchDab(pt) {
+    function retouchDab(pt, last) {
         const layer = ensureActiveRasterLayer();
-        const sel = selection && selection.hasSelection() ? selection : null;
-        if (retouchMode === 'eraser') {
-            PaintRetouch.stampBrushDab(layer, pt.x, pt.y, {
-                size: brushSize * 2,
-                erase: true,
-                hardness: brushHardness,
-                opacity: brushOpacity,
-                selectionMask: sel,
-            });
-        } else if (retouchMode === 'heal') {
-            PaintRetouch.spotHealDab(layer, pt.x, pt.y, {
-                size: brushSize * 2,
-                selectionMask: sel,
-            });
-        } else if (retouchMode === 'clone' && cloneSource) {
-            const snap = cloneSnapshot || layer.pixels;
-            const sw = cloneSnapshot ? cloneSnapshotW : layer.width;
-            const sh = cloneSnapshot ? cloneSnapshotH : layer.height;
-            const offX = dragStart ? pt.x - dragStart.x : 0;
-            const offY = dragStart ? pt.y - dragStart.y : 0;
-            PaintRetouch.cloneStampDab(layer, snap, sw, sh, pt.x, pt.y, cloneSource.x + offX, cloneSource.y + offY, {
-                size: brushSize * 2,
-                opacity: brushOpacity,
-                selectionMask: sel,
-            });
-        } else if (retouchMode === 'dodge' || retouchMode === 'burn' || retouchMode === 'sponge') {
-            PaintRetouch.dodgeBurnSpongeDab(layer, pt.x, pt.y, {
-                mode: retouchMode,
-                size: brushSize * 2,
-                exposure: 0.25,
-                selectionMask: sel,
-            });
-        } else if (retouchMode === 'smudge' && lastDrawnPt) {
-            PaintRetouch.smudgeBlurSharpenDab(layer, pt.x, pt.y, lastDrawnPt.x, lastDrawnPt.y, {
-                mode: 'smudge',
-                size: brushSize * 2,
-                selectionMask: sel,
-            });
+        const brush = { size: brushSize, hardness: brushHardness, opacity: brushOpacity, strength: brushOpacity, selectionMask: selectedArea() };
+        if (retouchMode === 'heal') PaintRetouch.spotHealDab(layer, pt.x, pt.y, brush);
+        else if (retouchMode === 'clone') {
+            PaintRetouch.cloneStampDab(layer, cloneSnapshot, cloneSnapshotW, cloneSnapshotH, pt.x, pt.y,
+                cloneSource.x + pt.x - dragStart.x - (layer.x || 0), cloneSource.y + pt.y - dragStart.y - (layer.y || 0), brush);
+        } else if (retouchMode === 'dodge' || retouchMode === 'burn') {
+            PaintRetouch.dodgeBurnSpongeDab(layer, pt.x, pt.y, { ...brush, mode: retouchMode, range: retouchTones, exposure: brushOpacity * 0.25 });
+        } else if (retouchMode === 'saturate' || retouchMode === 'desaturate') {
+            PaintRetouch.dodgeBurnSpongeDab(layer, pt.x, pt.y, { ...brush, mode: 'sponge', spongeMode: retouchMode, exposure: brushOpacity * 0.25 });
+        } else if (['smudge', 'blur', 'sharpen'].includes(retouchMode)) {
+            PaintRetouch.smudgeBlurSharpenDab(layer, pt.x, pt.y, last.x, last.y, { ...brush, mode: retouchMode, strength: brushOpacity * (retouchMode === 'sharpen' ? 0.15 : 0.9) });
+        } else if (LIQUIFY.includes(retouchMode)) {
+            PaintRetouch.warpDab(layer, pt.x, pt.y, pt.x - last.x, pt.y - last.y, { mode: retouchMode, size: brushSize, strength: brushOpacity, selection: brush.selectionMask });
         } else if (retouchMode === 'redeye') {
-            PaintRetouch.redEyeReduceRect(layer,
-                Math.max(0, Math.round(pt.x - brushSize)),
-                Math.max(0, Math.round(pt.y - brushSize)),
-                Math.min(layer.width - 1, Math.round(pt.x + brushSize)),
-                Math.min(layer.height - 1, Math.round(pt.y + brushSize))
-            );
+            const r = brushSize / 2;
+            PaintRetouch.redEyeReduceRect(layer, pt.x - r, pt.y - r, pt.x + r, pt.y + r);
         }
     }
 
@@ -1762,23 +1654,22 @@
         if (holder) {
             const pt = canvasPoint(ev);
             if (holding || holder === pen) holder.move?.(ev, pt);
-            else if (overViewport && holder.hover) setCursor(holder.hover(pt));
+            else if (overViewport && holder.hover) setCursor(holder.hover(pt), true);
             return;
         }
         if (!doc || !gestureActive()) return;
         const pt = canvasPoint(ev);
         if (selectDrag) { continueSelect(ev, pt); return; }
         if (moveDrag) { continueMove(ev, pt); return; }
-        if (currentTool === 'crop' || currentTool === 'markup' || (currentTool === 'retouch' && retouchMode === 'gradient')) {
+        if (currentTool === 'markup' || currentTool === 'fill') {
             dragCur = pt;
+            dragSquare = ev.shiftKey;
             renderOverlay();
         } else if (currentTool === 'draw') {
-            paintStroke([lastDrawnPt || pt, pt]);
-            lastDrawnPt = pt;
+            stroke.to(pt.x, pt.y);
             requestRender();
         } else if (currentTool === 'retouch') {
-            applyRetouchDab(pt);
-            lastDrawnPt = pt;
+            retouchTo(pt);
             requestRender();
         }
     }
@@ -1791,40 +1682,31 @@
         if (moveDrag) { finishMove(); return; }
         if (!dragging) return;
         dragging = false;
-        if (currentTool === 'crop') return;
-
         const dragged = dragStart && dragCur ? Math.hypot(dragCur.x - dragStart.x, dragCur.y - dragStart.y) : 0;
-        if (currentTool === 'markup' && dragged > 8) {
-            pushHistory('Arrow');
-            const layer = ensureActiveRasterLayer();
-            const off = document.createElement('canvas');
-            off.width = layer.width;
-            off.height = layer.height;
-            const octx = off.getContext('2d');
-            octx.putImageData(new ImageData(layer.pixels, layer.width, layer.height), 0, 0);
-            octx.translate(-(layer.x || 0), -(layer.y || 0));
-            drawArrow(octx, dragStart, dragCur, brushColor, Math.max(3, brushSize));
-            layer.pixels = octx.getImageData(0, 0, layer.width, layer.height).data;
-            if (window.showToast) window.showToast('Arrow added', 'success');
-        } else if (currentTool === 'retouch' && retouchMode === 'gradient' && dragged > 2) {
+        if (currentTool === 'markup' && dragged > 4) {
+            const [, name] = SHAPES.find(([kind]) => kind === shapeKind);
+            pushHistory(name);
+            doc.addLayer(Objects.make('shape', shapeSpec(dragStart, dragCur), { name }), true);
+            showShapeControls();
+        } else if (currentTool === 'fill' && dragged > 2) {
             pushHistory('Gradient');
             PaintRetouch.renderGradientFill(ensureActiveRasterLayer(), dragStart.x, dragStart.y, dragCur.x, dragCur.y, {
-                startColor: brushColor, endColor: bgColor, opacity: brushOpacity,
-                selectionMask: selection && selection.hasSelection() ? selection : null,
+                type: fillMode, startColor: brushColor, endColor: fillFades ? brushColor : bgColor, endTransparent: fillFades, opacity: brushOpacity,
+                selectionMask: selectedArea(),
             });
         }
         dragStart = dragCur = null;
-        cloneSnapshot = null;
+        cloneSnapshot = stroke = null;
         lastDrawnPt = null;
         renderCanvas();
     }
 
     /** Esc, or the system taking the pointer away: put things back as they were before the drag. */
     function cancelGesture() {
-        const recorded = moveDrag?.session || (dragging && (currentTool === 'draw' || (currentTool === 'retouch' && retouchMode !== 'gradient')));
+        const recorded = moveDrag?.session || (dragging && ['draw', 'retouch'].includes(currentTool));
         if (holding) canvasHolder()?.up?.();
         dragging = holding = false;
-        panStart = dragStart = dragCur = selectDrag = moveDrag = lastDrawnPt = cloneSnapshot = null;
+        panStart = dragStart = dragCur = selectDrag = moveDrag = lastDrawnPt = cloneSnapshot = stroke = null;
         if (recorded) dropLastHistory();
         else renderOverlay();
     }
@@ -1857,7 +1739,6 @@
         doc = null;
         resetHistory('Open');
         dragStart = dragCur = null;
-        clearAiButtonVisuals();
 
         originalImageSrc = window.sanitizePath(item.path);
 
@@ -1953,65 +1834,6 @@
         }
     }
 
-    // ── Legacy AI Toggle/Revert ─────────────────────────────────────────────
-    /** Show an image file in place of the layers, as one undo step. */
-    async function replaceLayersWith(src, label) {
-        const image = new Image();
-        image.crossOrigin = 'anonymous';
-        image.src = src;
-        await image.decode();
-        const session = docSession;
-        const c = document.createElement('canvas');
-        c.width = image.naturalWidth;
-        c.height = image.naturalHeight;
-        const context = c.getContext('2d');
-        context.drawImage(image, 0, 0);
-        const { data } = context.getImageData(0, 0, c.width, c.height);
-        if (!doc || session !== docSession) return;
-        pushHistory(label);
-        doc.resizeSaved(c.width, c.height);
-        doc.width = c.width;
-        doc.height = c.height;
-        doc.layers = [Layers.createRasterLayer({ name: label, width: c.width, height: c.height, pixels: data })];
-        doc.activeLayerId = doc.layers[0].id;
-        selection = new SelMod.SelectionMask(c.width, c.height);
-        renderCanvas();
-        fitImageToScreen();
-    }
-
-    async function toggleAiAction(actionName, ipcFn, args, label) {
-        const item = currentPhotos[currentPhotoIndex];
-        if (!item || !ipcFn || !doc) return;
-        const revision = loadRevision;
-        const toast = (message, type) => { if (window.showToast) window.showToast(message, type); };
-        const buttonId = `pe-btn-${actionName}`;
-        const button = el(buttonId);
-        const cacheKey = `${item.path}:${actionName}`;
-        try {
-            if (activeAiEffect === buttonId) {
-                await replaceLayersWith(originalImageSrc, `Remove ${label}`);
-                clearAiButtonVisuals();
-                toast(`Reverted ${label} to original`, 'info');
-                return;
-            }
-            if (!aiEnhanceCache.has(cacheKey)) {
-                if (button) button.style.opacity = '0.5';
-                toast(`${label}… running in background`, 'info');
-                const result = await ipcFn(...args);
-                if (!result?.success || !result.path) throw new Error(result?.error || 'Unknown error');
-                aiEnhanceCache.set(cacheKey, result.path);
-            }
-            if (revision !== loadRevision) return;
-            await replaceLayersWith(window.sanitizePath(aiEnhanceCache.get(cacheKey)), label);
-            setAiButtonApplied(buttonId);
-            toast(`${label} done`, 'success');
-        } catch (e) {
-            toast(`${label} failed: ${e.message}`, 'error');
-        } finally {
-            if (button) button.style.opacity = '1';
-        }
-    }
-
     // ── Tool Switching ──────────────────────────────────────────────────────
     const TOOLS_WITHOUT_OPTIONS = ['move', 'move-layer'];
 
@@ -2050,50 +1872,20 @@
     function setActiveTool(tool) {
         if (mode) endMode(true);
         if (tool === 'rotate') {
-            if (!doc) return;
-            pushHistory('Rotate');
-            doc.rotate90(true);
-            selection.rotate90(true);
-            renderCanvas();
-            fitImageToScreen();
+            rotateCanvas(true);
             return;
         }
         if (tool === 'flip') {
-            if (!doc) return;
-            pushHistory('Flip');
-            doc.flip(true);
-            selection.flip(true);
-            renderCanvas();
+            flipCanvas(true);
             return;
         }
         if (tool === 'fit-screen') {
             fitImageToScreen();
             return;
         }
-        if (tool === 'ai-upscale') {
-            const item = currentPhotos[currentPhotoIndex];
-            if (item && window.electronAPI?.enhanceImageRealESRGAN) {
-                toggleAiAction('ai-upscale', window.electronAPI.enhanceImageRealESRGAN, [item.path], 'Real-ESRGAN 4x');
-            }
-            return;
-        }
-        if (tool === 'ai-denoise') {
-            const item = currentPhotos[currentPhotoIndex];
-            if (item && window.electronAPI?.enhanceImageMagick) {
-                toggleAiAction('ai-denoise', window.electronAPI.enhanceImageMagick, [item.path, 'denoise'], 'Denoise');
-            }
-            return;
-        }
-        if (tool === 'ai-edge') {
-            const item = currentPhotos[currentPhotoIndex];
-            if (item && window.electronAPI?.enhanceImageMagick) {
-                toggleAiAction('ai-edge', window.electronAPI.enhanceImageMagick, [item.path, 'edge'], 'Edge detect');
-            }
-            return;
-        }
-
         if (gestureActive()) cancelGesture();
         if (currentTool === 'pen' && tool !== 'pen') pen.finish();
+        const sameTool = currentTool === tool;
         currentTool = tool;
         dragStart = dragCur = null;
         const info = TOOL_INFO[tool] || { name: tool, hint: '' };
@@ -2101,27 +1893,18 @@
         const hint = el('photo-editor-tool-hint');
         if (title) title.textContent = info.name;
         if (hint) hint.textContent = info.hint;
-        document.querySelectorAll('.photo-tool:not(.pe-ai-action-btn)').forEach(btn => {
+        document.querySelectorAll('.photo-tool').forEach(btn => {
             const isActive = btn.dataset.tool === tool;
             btn.classList.toggle('is-active', isActive);
             btn.setAttribute('aria-pressed', String(isActive));
         });
 
-        const adjPanel = el('photo-editor-adjustments');
-        const fxPanel = el('photo-editor-effects');
-        const aiPanel = el('photo-editor-ai');
-        if (adjPanel) adjPanel.style.display = (tool === 'exposure' || tool === 'adjust' || tool === 'filters') ? 'flex' : 'none';
-        if (fxPanel) fxPanel.style.display = tool === 'effects' ? 'flex' : 'none';
-        if (aiPanel) aiPanel.style.display = tool === 'ai-tools' ? 'flex' : 'none';
-
-        if (tool === 'adjust') {
-            buildPresetsUi();
-            renderHistogramAndCurves();
-        } else if (tool === 'effects') {
-            buildEffectsPanel();
-        } else if (tool === 'ai-tools') {
-            buildAiPanel();
-            refreshAiStatus();
+        el('photo-editor-adjustments').hidden = tool !== 'adjust';
+        el('photo-editor-effects').hidden = tool !== 'effects';
+        el('photo-editor-ai').hidden = tool !== 'ai-tools';
+        if (tool === 'ai-tools') {
+            if (!el('photo-editor-ai').childElementCount) aiPanel.build(el('photo-editor-ai'));
+            aiPanel.refresh();
         }
 
         document.querySelectorAll('#photo-editor-modal [data-options]').forEach(group => {
@@ -2130,19 +1913,25 @@
 
         setCursor({
             move: 'grab', 'move-layer': 'move', crop: 'crosshair', select: 'crosshair', draw: 'crosshair', pen: 'crosshair',
-            retouch: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair',
+            retouch: 'crosshair', fill: 'crosshair', markup: 'crosshair', text: 'text', sample: 'crosshair',
         }[tool] || 'default');
 
-        if (tool === 'crop') showCropControls();
-        else if (tool === 'select') showSelectControls();
+        if (tool === 'crop') {
+            if (doc && !sameTool) crop.start();
+            showCropControls();
+        } else if (tool === 'select') showSelectControls();
         else if (tool === 'retouch') showRetouchControls();
-        else if (tool === 'draw') showBrushControls('Size');
-        else if (tool === 'markup') showBrushControls('Line');
-        else if (tool === 'text') showBrushControls('Text size');
+        else if (tool === 'draw') showBrushControls();
+        else if (tool === 'fill') showFillControls();
+        else if (tool === 'markup') showShapeControls();
+        else if (tool === 'text') showTextControls();
         else if (tool === 'pen') refreshPenPanel();
         else setToolOptions('');
         showDock(!TOOLS_WITHOUT_OPTIONS.includes(tool));
+        if (tool === 'adjust' || tool === 'effects') adjustPanel.sync();
+        if (tool === 'adjust') renderHistogramAndCurves();
         renderSavedList();
+        syncIndicator();
         renderOverlay();
     }
 
@@ -2359,6 +2148,38 @@
         runCommand: id => commands.run(id),
     });
 
+    /** Change the whole canvas in one undo step. */
+    function wholeCanvas(label, change) {
+        if (!doc) return;
+        pushHistory(label);
+        change();
+        renderCanvas();
+        fitImageToScreen();
+        if (currentTool === 'crop') { crop.start(); showCropControls(); }
+    }
+    const rotateCanvas = clockwise => wholeCanvas('Rotate', () => { doc.rotate90(clockwise); selection.rotate90(clockwise); });
+    const flipCanvas = horizontal => wholeCanvas('Flip', () => { doc.flip(horizontal); selection.flip(horizontal); });
+
+    const crop = Crop.createCrop({
+        getDoc: () => doc,
+        canvas: getCanvas,
+        px: () => 1 / Math.max(1e-4, zoom),
+        pushHistory,
+        turn: angle => { Transform.turnDocument(doc, angle); selection.clear(); },
+        crop: cropDocument,
+        rotate: rotateCanvas,
+        flip: flipCanvas,
+        imageSize: () => el('pe-act-resize-img').click(),
+        canvasSize: () => el('pe-act-resize-canvas').click(),
+        renderOverlay,
+        showPanel: showCropControls,
+        leave: () => setActiveTool('move'),
+    });
+    function showCropControls() {
+        setToolOptions('');
+        crop.panel(toolOptionsHost());
+    }
+
     const selectWith = (first, second = first) => () => {
         selectMode = currentTool === 'select' && selectMode === first ? second : first;
         setActiveTool('select');
@@ -2369,7 +2190,7 @@
         setActiveTool(currentTool);
     };
     const setBrushSize = size => {
-        brushSize = Math.min(80, Math.max(1, Math.round(size)));
+        brushSize = Math.min(BRUSH_MAX, Math.max(1, Math.round(size)));
         setActiveTool(currentTool);
     };
     /** Photoshop's single-key tools; a second press of M or W switches to the other tool of the group. */
@@ -2386,11 +2207,17 @@
         i: () => setActiveTool('sample'),
         e: () => { retouchMode = 'eraser'; setActiveTool('retouch'); },
         s: () => { retouchMode = 'clone'; setActiveTool('retouch'); },
-        g: () => { retouchMode = 'gradient'; setActiveTool('retouch'); },
+        g: () => {
+            if (currentTool === 'fill') fillMode = { bucket: 'linear', linear: 'radial', radial: 'bucket' }[fillMode];
+            setActiveTool('fill');
+        },
+        u: () => setActiveTool('markup'),
         x: () => setColors(bgColor, brushColor),
         d: () => setColors('#000000', '#ffffff'),
         '[': () => setBrushSize(Math.min(brushSize - 1, brushSize * 0.8)),
         ']': () => setBrushSize(Math.max(brushSize + 1, brushSize * 1.25)),
+        '{': () => { setHardness(brushHardness - 0.25); setActiveTool(currentTool); },
+        '}': () => { setHardness(brushHardness + 0.25); setActiveTool(currentTool); },
     };
     const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
@@ -2405,6 +2232,7 @@
             return !!mode.key?.(e);
         }
         if (currentTool === 'pen' && pen.key(e)) return true;
+        if (currentTool === 'crop' && crop.key(e)) return true;
         if (ARROWS[e.key]) {
             if (chord || ['INPUT', 'SELECT'].includes(focused?.tagName)) return false;
             const step = e.shiftKey ? 10 : 1;
@@ -2418,6 +2246,7 @@
 
     // ── Event Wiring ────────────────────────────────────────────────────────
     function setupListeners() {
+        adjustPanel.build(el('photo-editor-adjustments'), el('photo-editor-effects'));
         el('photo-editor-close')?.addEventListener('click', closeEditor);
         el('photo-editor-undo')?.addEventListener('click', undo);
         el('photo-editor-redo')?.addEventListener('click', redo);
@@ -2482,6 +2311,7 @@
             if (!doc) return;
             pushHistory('New adjustment layer');
             doc.addLayer(Layers.createAdjustmentLayer({ name: 'Adjustments' }), true);
+            setActiveTool('adjust');
             renderCanvas();
         });
         el('pe-layer-add-text')?.addEventListener('click', () => {
@@ -2600,77 +2430,6 @@
             renderOverlay();
         });
 
-        // Auto Enhance & LUT
-        el('pe-auto-enhance')?.addEventListener('click', () => {
-            const c = getCanvas();
-            if (!doc || !c) return;
-            pushHistory('Auto Enhance');
-            const imgData = getCtx().getImageData(0, 0, c.width, c.height);
-            const auto = Presets.analyzeAutoEnhance(imgData.data, c.width, c.height);
-            Object.assign(getAdjustments(), auto);
-            syncInputsFromDoc();
-            renderCanvas();
-        });
-        el('pe-load-lut')?.addEventListener('click', async () => {
-            if (!doc || !window.electronAPI?.editorLoadLutDialog) return;
-            try {
-                const res = await window.electronAPI.editorLoadLutDialog();
-                if (!res || !res.text) return;
-                pushHistory('Load LUT');
-                getAdjustments().lut = Presets.loadCubeLutText(res.text);
-                renderCanvas();
-            } catch (err) {
-                if (window.showToast) window.showToast(`LUT failed: ${err.message}`, 'error');
-            }
-        });
-        el('pe-tone-map')?.addEventListener('change', e => {
-            if (!doc) return;
-            pushHistory('Tone map');
-            getAdjustments().hdrToneMap = e.target.value;
-            renderCanvas();
-        });
-
-        // Interactive Curves widget
-        const curvesCanvas = el('pe-curves-canvas');
-        el('pe-curves-channel')?.addEventListener('change', e => {
-            activeCurveChannel = e.target.value;
-            renderHistogramAndCurves();
-        });
-        if (curvesCanvas) {
-            const curveCoords = e => {
-                const r = curvesCanvas.getBoundingClientRect();
-                return {
-                    x: Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width))),
-                    y: Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / Math.max(1, r.height))),
-                };
-            };
-            curvesCanvas.addEventListener('pointerdown', e => {
-                if (!doc) return;
-                curvesCanvas.setPointerCapture?.(e.pointerId);
-                const { x, y } = curveCoords(e);
-                pushHistory('Curves');
-                const adj = getAdjustments();
-                adj.curves = adj.curves || { rgb: Histogram.defaultCurvePoints(), r: Histogram.defaultCurvePoints(), g: Histogram.defaultCurvePoints(), b: Histogram.defaultCurvePoints() };
-                const prev = Histogram.normalizeCurvePoints(adj.curves[activeCurveChannel]);
-                const hitIdx = prev.findIndex(p => Math.abs(p.x - x) < 0.04);
-                adj.curves[activeCurveChannel] = Histogram.addOrUpdateCurvePoint(prev, x, y, hitIdx);
-                draggingCurveIdx = hitIdx !== -1
-                    ? hitIdx
-                    : adj.curves[activeCurveChannel].findIndex(p => Math.abs(p.x - Number(x.toFixed(4))) < 0.002);
-                renderCanvas();
-            });
-            curvesCanvas.addEventListener('pointermove', e => {
-                if (!doc || draggingCurveIdx < 0) return;
-                const { x, y } = curveCoords(e);
-                const adj = getAdjustments();
-                if (!adj.curves || !adj.curves[activeCurveChannel]) return;
-                adj.curves[activeCurveChannel] = Histogram.addOrUpdateCurvePoint(adj.curves[activeCurveChannel], x, y, draggingCurveIdx);
-                renderCanvas();
-            });
-            window.addEventListener('pointerup', () => { draggingCurveIdx = -1; });
-            window.addEventListener('pointercancel', () => { draggingCurveIdx = -1; });
-        }
-
         // Using anything else in the editor applies the mode first, so that it starts from the finished picture
         for (const type of ['pointerdown', 'click']) {
             el('photo-editor-modal').addEventListener(type, event => {
@@ -2689,7 +2448,7 @@
             });
             const viewport = c.parentElement;
             viewport.addEventListener('pointerdown', event => {
-                const fromOutside = ['move', 'move-layer', 'select', 'crop', 'pen'].includes(currentTool) || mode || event.button === 1;
+                const fromOutside = ['move', 'move-layer', 'select', 'crop', 'pen', 'fill', 'markup'].includes(currentTool) || mode || event.button === 1;
                 if (event.button > 1 || event.target !== viewport || !fromOutside || !doc) return;
                 event.preventDefault();
                 viewport.setPointerCapture(event.pointerId);
@@ -2757,9 +2516,10 @@
             const indicator = document.createElement('div');
             indicator.className = 'cursor-indicator';
             viewport.appendChild(indicator);
+            cursorIndicator = indicator;
             const setIndicator = () => {
                 indicatorSize = window.markerSize('editorIndicatorSize');
-                indicator.style.setProperty('--indicator-size', `${indicatorSize}px`);
+                syncIndicator();
             };
             setIndicator();
             window.addEventListener('photos-settings-ready', setIndicator);
@@ -2785,25 +2545,6 @@
             });
         }
 
-        // One undo step per slider gesture
-        let slidingInput = null;
-        const bindSlider = (input, key) => {
-            if (!input) return;
-            input.addEventListener('input', event => {
-                if (!doc) return;
-                if (slidingInput !== input) {
-                    pushHistory(input.closest('label')?.firstChild?.textContent.trim() || key);
-                    slidingInput = input;
-                }
-                getAdjustments()[key] = Number(event.target.value);
-                renderCanvas();
-            });
-            input.addEventListener('change', () => { slidingInput = null; });
-        };
-        bindSlider(el('pe-preset-intensity'), 'presetIntensity');
-        for (const key of LEGACY_SLIDERS) bindSlider(el(`pe-${key}`), key);
-        for (const key of EXTRA_SLIDERS) bindSlider(el(EXTRA_SLIDER_IDS[key]), key);
-
         el('sample-size')?.addEventListener('input', event => { sampleSize = Number(event.target.value); });
 
         const fontSelect = el('font-select');
@@ -2817,29 +2558,10 @@
             for (const font of visible) fontSelect.add(new Option(font, font));
             fontSelect.value = previous;
         }
-        fontSelect?.addEventListener('change', () => { selectedFont = fontSelect.value; });
+        fontSelect?.addEventListener('change', () => { selectedFont = fontSelect.value; changeObject('text', { fontFamily: selectedFont }); });
         fontSearch?.addEventListener('input', renderFonts);
         window.electronAPI.listFonts().then(result => { fonts = result; renderFonts(); })
             .catch(error => window.showToast(`Could not load installed fonts: ${error.message}`));
-
-        function toggleFilter(btn, key) {
-            if (!doc) return;
-            pushHistory(btn.textContent.trim() || key);
-            const adj = getAdjustments();
-            adj[key] = adj[key] > 0 ? 0 : 1;
-            btn.classList.toggle('is-on', adj[key] > 0);
-            btn.setAttribute('aria-pressed', String(adj[key] > 0));
-            renderCanvas();
-        }
-        el('pe-grayscale')?.addEventListener('click', e => toggleFilter(e.currentTarget, 'grayscale'));
-        el('pe-sepia')?.addEventListener('click', e => toggleFilter(e.currentTarget, 'sepia'));
-        el('pe-invert')?.addEventListener('click', e => toggleFilter(e.currentTarget, 'invert'));
-        el('pe-reset')?.addEventListener('click', () => {
-            if (!doc) return;
-            pushHistory('Reset adjustments');
-            resetLiveState();
-            renderCanvas();
-        });
 
         window.addEventListener('keydown', e => {
             const modal = el('photo-editor-modal');
@@ -2867,6 +2589,7 @@
                 e.stopPropagation();
                 e.preventDefault();
                 if (gestureActive() || dragStart) cancelGesture();
+                else if (currentTool === 'crop' && crop.cancel()) return;
                 else if (quickMask) toggleQuickMask();
                 else if (selection && selection.hasSelection()) commands.deselect();
                 else if (currentTool !== 'move') setActiveTool('move');

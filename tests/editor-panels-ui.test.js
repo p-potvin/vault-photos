@@ -12,7 +12,7 @@ test('the options column shows only for a tool that has options, also with the l
 
     assert.equal(await column.isVisible(), false, 'Hand has no options');
     for (const tool of await page.locator('.photo-tool[data-tool]').evaluateAll(all => all.map(b => b.dataset.tool)
-        .filter(name => !['fit-screen', 'rotate', 'flip', 'ai-upscale', 'ai-denoise', 'ai-edge'].includes(name)))) {
+        .filter(name => !['fit-screen', 'rotate', 'flip'].includes(name)))) {
         await page.click(`[data-tool="${tool}"]`);
         const options = !['move', 'move-layer'].includes(tool);
         assert.equal(await column.isVisible(), options, tool);
@@ -22,7 +22,7 @@ test('the options column shows only for a tool that has options, also with the l
 
     // Effects: one column, each group under the one before it
     await page.click('[data-tool="effects"]');
-    const groups = await page.locator('#photo-editor-effects > *').evaluateAll(all => all.map(g => g.getBoundingClientRect()).map(r => [r.left, r.top]));
+    const groups = await page.locator('#photo-editor-effects > *').evaluateAll(all => all.filter(g => g.offsetHeight).map(g => g.getBoundingClientRect()).map(r => [r.left, r.top]));
     for (let i = 1; i < groups.length; i++) assert.ok(groups[i][0] === groups[0][0] && groups[i][1] > groups[i - 1][1], `group ${i} is below`);
 
     // the button hides layers and history only

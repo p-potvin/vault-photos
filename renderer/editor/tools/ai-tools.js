@@ -87,6 +87,41 @@
         return out;
     }
 
+    /** The mask, or the alpha of the picture, an operation answered with, at a given size. */
+    async function maskAtSize(res, width, height) {
+        const pathOf = file => (file ? (window.sanitizePath ? window.sanitizePath(file) : file) : null);
+        const source = res.maskDataUrl || pathOf(res.maskPath) || res.imageDataUrl || pathOf(res.imagePath);
+        if (!source) throw new Error('no mask was returned');
+        const decoded = await decodeImageSrcToRgba(source);
+        const mask = extractMaskFromDecodedRgba(decoded.pixels, decoded.width, decoded.height);
+        return decoded.width === width && decoded.height === height ? mask : resizeMaskData(mask, decoded.width, decoded.height, width, height);
+    }
+
+    /**
+     * Which pixels are loose hair: the thin strands that the outlines mark just outside the hair's solid shape. The
+     * solid shape, the rest of the person and the plain background between the strands are never part of it.
+     */
+    function flyaways(hair, person, width, height, strength) {
+        const grown = (mask, by) => Selection.morphAlpha(mask, width, height, Math.abs(by), by > 0);
+        const opened = (mask, radius) => grown(grown(mask, -radius), radius);
+        const less = (a, b) => a.map((v, i) => (v * (255 - b[i])) / 255);
+        const reach = Math.max(3, Math.floor(Math.max(width, height) * (0.012 + 0.028 * strength)));
+        const thin = Math.max(1, Math.floor(reach / 3));
+        const solidHair = opened(hair, thin), solidPerson = opened(person, thin);
+        // The person's outline also holds fingers and glasses: there, only what is thinner still counts as a strand
+        const thinner = opened(person, Math.max(1, Math.floor(thin / 3)));
+        const near = grown(solidHair, reach);
+        // Faint strands count in full, the grain of a soft edge not at all; nor does a round edge, which leaves a pixel or so
+        const strands = hair.map((v, i) => {
+            const strand = Math.max(0, v - solidHair[i], person[i] - thinner[i]);
+            return Math.min(255, Math.max(0, ((strand - 24) * 255) / 72));
+        });
+        const marked = less(less(strands, grown(solidHair, 2)), grown(solidPerson, 2)).map((v, i) => Math.min(v, near[i]));
+        if (!marked.some(Boolean)) return marked;
+        const covered = less(less(grown(marked, 2), solidHair), grown(solidPerson, 1));
+        return Uint8Array.from(Selection.blurAlpha1D(covered, width, height, 1.2));
+    }
+
     /**
      * The jobs read a picture, wait for the service, then change a document. The document can change meanwhile, so
      * the change goes through `opts.commit()`, which returns the document to write to or throws.
@@ -255,15 +290,7 @@
                 refine_matte: !!(opts.refine_matte ?? opts.refineMatte),
             }, opts.onProgress);
 
-            const maskSrc = res.maskDataUrl || (res.maskPath ? (window.sanitizePath ? window.sanitizePath(res.maskPath) : res.maskPath) : null)
-                || res.imageDataUrl || (res.imagePath ? (window.sanitizePath ? window.sanitizePath(res.imagePath) : res.imagePath) : null);
-            if (!maskSrc) throw new Error('Background removal returned no mask');
-
-            const decoded = await decodeImageSrcToRgba(maskSrc);
-            let mask8 = extractMaskFromDecodedRgba(decoded.pixels, decoded.width, decoded.height);
-            if (decoded.width !== width || decoded.height !== height) {
-                mask8 = resizeMaskData(mask8, decoded.width, decoded.height, width, height);
-            }
+            const mask8 = await maskAtSize(res, width, height);
             const target = commitTo(doc, opts).findLayer(source.id);
             if (!target) throw new Error('the layer is gone');
             return new Selection.SelectionMask(width, height, mask8).toLayerMask(target);
@@ -300,36 +327,35 @@
             return layer;
         }
 
-        /**
-         * 1x Detail Enhancement, AI Denoise, or Face Restore onto a non-destructive layer.
-         */
-        async enhanceToLayer(doc, compositePixels, op, label, opts = {}) {
-            const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
-            const res = await this._invokeOp(op, {
-                imageDataUrl,
-                sourcePath: opts.sourcePath || doc.sourcePath || null,
-                strength: opts.strength ?? 1,
-                // Only the face model has it; the enhancers refuse inputs they do not know
-                ...(op === 'face.restore' ? { fidelity: opts.fidelity ?? 0.7 } : {}),
-                model: opts.model || '',
-            }, opts.onProgress);
-
+        /** The picture an operation answered with, at the document's size. */
+        async _resultPixels(res, doc, label) {
             const imgSrc = res.imageDataUrl || (res.imagePath ? (window.sanitizePath ? window.sanitizePath(res.imagePath) : res.imagePath) : null);
             if (!imgSrc) throw new Error(`${label} returned no image`);
             const decoded = await decodeImageSrcToRgba(imgSrc);
-            const pixels = (decoded.width === doc.width && decoded.height === doc.height)
+            return (decoded.width === doc.width && decoded.height === doc.height)
                 ? decoded.pixels
                 : resizePixels(decoded.pixels, decoded.width, decoded.height, doc.width, doc.height, 'lanczos');
+        }
 
+        /**
+         * Run an operation on the whole picture and put its answer on a layer of its own, on top because the picture
+         * already holds every layer. `opts.area` is a selection: only what it holds of the answer is shown.
+         */
+        async enhanceToLayer(doc, compositePixels, op, label, inputs = {}, opts = {}) {
+            const { dataUrl: imageDataUrl } = this.prepareImage(compositePixels, doc.width, doc.height, opts.maxSide ?? Infinity);
+            const res = await this._invokeOp(op, { imageDataUrl, ...inputs }, opts.onProgress);
             const layer = createRasterLayer({
-                name: label,
-                width: doc.width,
-                height: doc.height,
-                opacity: opts.opacity ?? 1,
-                pixels,
+                name: label, width: doc.width, height: doc.height, pixels: await this._resultPixels(res, doc, label),
             });
-            commitTo(doc, opts).addLayer(layer, false); // the picture already holds every layer: it goes on top
+            if (opts.area?.hasSelection()) opts.area.toLayerMask(layer);
+            commitTo(doc, opts).addLayer(layer, false);
             return layer;
+        }
+
+        /** Change the picture as told in words. The model works on about a megapixel, so more is not sent. */
+        editWithWords(doc, compositePixels, words, opts = {}) {
+            const name = words.length > 30 ? `${words.slice(0, 29)}…` : words;
+            return this.enhanceToLayer(doc, compositePixels, 'image.edit', name, { prompt: words }, { maxSide: 2048, ...opts });
         }
 
         /**
@@ -339,28 +365,33 @@
             if (!selection || !selection.hasSelection()) {
                 throw new Error('Select an area or paint over an object to remove first');
             }
-            const imageDataUrl = rgbaToPngDataUrl(compositePixels, doc.width, doc.height);
-            const maskDataUrl = alphaMaskToPngDataUrl(selection.data, selection.width, selection.height);
             const res = await this._invokeOp('inpaint.remove', {
-                imageDataUrl,
-                maskDataUrl,
+                imageDataUrl: rgbaToPngDataUrl(compositePixels, doc.width, doc.height),
+                maskDataUrl: alphaMaskToPngDataUrl(selection.data, selection.width, selection.height),
                 model: opts.model || 'lama',
             }, opts.onProgress);
-
-            const imgSrc = res.imageDataUrl || (res.imagePath ? (window.sanitizePath ? window.sanitizePath(res.imagePath) : res.imagePath) : null);
-            if (!imgSrc) throw new Error('Inpaint returned no image');
-            const decoded = await decodeImageSrcToRgba(imgSrc);
-            const pixels = (decoded.width === doc.width && decoded.height === doc.height)
-                ? decoded.pixels
-                : resizePixels(decoded.pixels, decoded.width, decoded.height, doc.width, doc.height, 'lanczos');
+            const pixels = await this._resultPixels(res, doc, 'Inpaint');
 
             // Keep only the repaired area (the service works a few pixels past the mask), so the layers below stay in use
             const area = selection.clone();
             area.expand(12);
             area.feather(2);
-            const layer = Clipboard.layerFromClip(Clipboard.copyFromPixels(pixels, doc.width, doc.height, area), { name: 'Inpainted' });
+            const layer = Clipboard.layerFromClip(Clipboard.copyFromPixels(pixels, doc.width, doc.height, area), { name: opts.name || 'Inpainted' });
             commitTo(doc, opts).addLayer(layer, false);
             return layer;
+        }
+
+        /** Find the loose strands around the hair and paint the background back over them. */
+        async fixHair(doc, compositePixels, { strength = 0.5, area = null, ...opts } = {}) {
+            const { width, height } = doc;
+            const image = this.prepareImage(compositePixels, width, height);
+            const { mask8: hair } = await this.runSamSegmentation(doc, compositePixels, { image, text: 'hair' });
+            if (!hair.some(v => v >= 128)) throw new Error('no hair was found');
+            const res = await this._invokeOp('background.remove', { imageDataUrl: image.dataUrl, model: 'birefnet-lite', refine_matte: true });
+            const strands = flyaways(hair, await maskAtSize(res, width, height), width, height, strength);
+            if (area?.hasSelection()) strands.forEach((v, i) => { strands[i] = Math.min(v, area.data[i]); });
+            if (!strands.some(v => v >= 128)) throw new Error('no loose hair was found');
+            return this.inpaintSelection(doc, compositePixels, new Selection.SelectionMask(width, height, strands), { ...opts, name: 'Hair fix' });
         }
 
         /**
@@ -397,6 +428,7 @@
         alphaMaskToPngDataUrl,
         decodeImageSrcToRgba,
         extractMaskFromDecodedRgba,
+        flyaways,
         AiToolsController,
     };
 });

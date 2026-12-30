@@ -124,8 +124,41 @@
         return prog;
     }
 
+    // What decides a pixel's colour from its own colour alone, before the last two steps, which have hard edges
+    const COLOR_KEYS = [
+        'brightness', 'contrast', 'exposure', 'highlights', 'shadows', 'whites', 'blacks', 'gamma', 'luminosity', 'levels', 'curves',
+        'hdrToneMap', 'hdrLook', 'sdrRolloff', 'warmth', 'tint', 'saturate', 'vibrance', 'hue', 'hslBands', 'colorBalance', 'channelMixer',
+        'splitToning', 'bwMixer', 'grayscale', 'sepia', 'invert', 'duotone', 'lut', 'lutIntensity',
+    ];
+    const LUT_SIZE = 49;
+    const COARSE_PIXELS = 600000;
+
+    /** Some colour settings have no shader. They become a colour table, which the graphics card reads at once. */
+    function bakeColors(p) {
+        const n = LUT_SIZE;
+        const grid = new Uint8ClampedArray(n * n * n * 4);
+        for (let b = 0, i = 0; b < n; b++) {
+            for (let g = 0; g < n; g++) {
+                for (let r = 0; r < n; r++, i += 4) {
+                    grid[i] = (r * 255) / (n - 1);
+                    grid[i + 1] = (g * 255) / (n - 1);
+                    grid[i + 2] = (b * 255) / (n - 1);
+                    grid[i + 3] = 255;
+                }
+            }
+        }
+        const colors = applyTonalColorCpu(grid, n * n, n, { ...p, posterize: 0, threshold: 0 });
+        const data = new Float32Array(n * n * n * 3);
+        for (let i = 0, j = 0; i < colors.length; i += 4) for (let c = 0; c < 3; c++) data[j++] = colors[i + c] / 255;
+        return { size: n, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data };
+    }
+
     class EditorRenderEngine {
         constructor(opts = {}) {
+            this.coarse = false;        // while a slider moves: slow filters work on a smaller picture
+            this.usedCoarse = false;
+            this.exact = false;         // for the file that is written: no colour table, every pixel worked out
+            this._baked = null;
             this.forceSoftware = !!opts.forceSoftware;
             this.maxTextureSizeOverride = opts.maxTextureSize || null;
             this.gl = null;
@@ -305,10 +338,10 @@
                 const prog = this.programs.tonal;
                 gl.useProgram(prog);
                 gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, srcTex);
                 gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0);
 
+                // Making a texture binds it: each to its own unit, or it takes the place of the picture
+                gl.activeTexture(gl.TEXTURE1);
                 const hasCurves = !!(p.curves && (p.curves.rgb || p.curves.r || p.curves.g || p.curves.b));
                 gl.uniform1i(gl.getUniformLocation(prog, 'uCurvesTex'), 1);
                 gl.uniform1i(gl.getUniformLocation(prog, 'uHasCurves'), hasCurves ? 1 : 0);
@@ -318,9 +351,9 @@
                 if (hasCurves) {
                     this._uploadCurvesTex(p.curves);
                 }
-                gl.activeTexture(gl.TEXTURE1);
                 gl.bindTexture(gl.TEXTURE_2D, this.curvesTex);
 
+                gl.activeTexture(gl.TEXTURE2);
                 const hasLut = !!(p.lut && p.lut.data && p.lut.size);
                 gl.uniform1i(gl.getUniformLocation(prog, 'uLut3D'), 2);
                 gl.uniform1i(gl.getUniformLocation(prog, 'uHasLut3D'), hasLut ? 1 : 0);
@@ -336,8 +369,9 @@
                     this.lut3DTex = dummy;
                     this._cachedLutRef = null;
                 }
-                gl.activeTexture(gl.TEXTURE2);
                 gl.bindTexture(gl.TEXTURE_3D, this.lut3DTex);
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, srcTex);
 
                 gl.uniform1f(gl.getUniformLocation(prog, 'uBrightness'), Number(p.brightness ?? 1));
                 gl.uniform1f(gl.getUniformLocation(prog, 'uContrast'), Number(p.contrast ?? 1));
@@ -474,20 +508,58 @@
             return new Uint8ClampedArray(out.buffer);
         }
 
+        _withBakedColors(p) {
+            const key = JSON.stringify(COLOR_KEYS.map(name => (name === 'lut' ? null : p[name])));
+            if (this._baked?.key !== key || this._baked.lut !== p.lut) this._baked = { key, lut: p.lut, table: bakeColors(p) };
+            const neutral = defaultAdjustmentParams();
+            const rest = { ...p, preset: 'none' };
+            for (const name of COLOR_KEYS) rest[name] = neutral[name];
+            return { ...rest, lut: this._baked.table, lutIntensity: 1 };
+        }
+
+        /** The same filters on a smaller picture, for as long as a slider is moving. */
+        _applyCoarse(rgba, width, height, p) {
+            this.usedCoarse = true;
+            const k = Math.sqrt(COARSE_PIXELS / (width * height));
+            const w = Math.max(1, Math.round(width * k)), h = Math.max(1, Math.round(height * k));
+            const canvas = (cw, ch) => Object.assign(document.createElement('canvas'), { width: cw, height: ch });
+            const full = canvas(width, height), small = canvas(w, h);
+            const fullContext = full.getContext('2d'), smallContext = small.getContext('2d');
+            fullContext.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+            smallContext.drawImage(full, 0, 0, w, h);
+            const scaled = { ...p, preset: 'none' };
+            for (const name of ['blur', 'highPass', 'waveAmp', 'chromaticAberration']) scaled[name] = (p[name] || 0) * k;
+            for (const name of ['pixelate', 'halftone']) if (p[name]) scaled[name] = Math.max(2, p[name] * k);
+            if (p.oilPaint) scaled.oilPaint = Math.max(1, Math.round(p.oilPaint * k));
+            if (p.frame) scaled.frame = { ...p.frame, width: p.frame.width * k };
+            if (p.depthMap) {
+                scaled.depthMap = new Uint8Array(w * h);
+                for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) scaled.depthMap[y * w + x] = p.depthMap[Math.floor(y / k) * width + Math.floor(x / k)] ?? 0;
+            }
+            const pixels = this.applyAdjustments(smallContext.getImageData(0, 0, w, h).data, w, h, scaled);
+            smallContext.putImageData(new ImageData(pixels, w, h), 0, 0);
+            fullContext.clearRect(0, 0, width, height);
+            fullContext.imageSmoothingQuality = 'high';
+            fullContext.drawImage(small, 0, 0, width, height);
+            return fullContext.getImageData(0, 0, width, height).data;
+        }
+
         /**
          * Apply full adjustment pipeline to an RGBA buffer.
          * Uses WebGL2 when available and pure GPU-compatible; seamlessly tiles when exceeding
          * MAX_TEXTURE_SIZE; falls back deterministically to CPU when needed.
          */
         applyAdjustments(rgba, width, height, rawParams) {
-            const p = resolveEffectiveParams(rawParams);
+            let p = resolveEffectiveParams(rawParams);
             if (isNeutralAdjustments(p)) return new Uint8ClampedArray(rgba);
 
-            const needsCpu =
-                !this.isUsingWebGL2() ||
-                hasAdvancedCpuOnlyColorOps(p) ||
-                hasCpuOnlyDetailOps(p) ||
-                hasCpuOnlyWarpOps(p);
+            const slow = hasCpuOnlyDetailOps(p) || hasCpuOnlyWarpOps(p);
+            if (this.coarse && slow && width * height > COARSE_PIXELS && typeof document !== 'undefined') {
+                return this._applyCoarse(rgba, width, height, p);
+            }
+            if (this.isUsingWebGL2() && !slow && !this.exact && hasAdvancedCpuOnlyColorOps(p)) p = this._withBakedColors(p);
+
+            const needsCpu = !this.isUsingWebGL2() || slow || hasAdvancedCpuOnlyColorOps(p);
 
             const maxTex = this.getMaxTextureSize();
 

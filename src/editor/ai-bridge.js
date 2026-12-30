@@ -303,13 +303,15 @@ class AiBridge {
             }
 
             // Copy scalar/structured inputs supported by vision/upscale ops (aligned to server.py contract)
-            for (const key of ['model', 'strength', 'fidelity', 'points', 'labels', 'box', 'bboxes', 'session_id', 'text', 'conf', 'outscale', 'tile_size', 'refine_matte']) {
+            for (const key of ['model', 'strength', 'fidelity', 'points', 'labels', 'box', 'bboxes', 'session_id', 'text', 'conf', 'outscale', 'tile_size', 'refine_matte',
+                'skin_smooth', 'blemish_heal', 'eye_brighten', 'teeth_whiten', 'lip_enhance']) {
                 if (rawInputs[key] !== undefined && rawInputs[key] !== '') {
                     serviceInputs[key] = rawInputs[key];
                 }
             }
             // Map legacy/camelCase input keys to server.py field names
-            if (serviceInputs.text === undefined && rawInputs.prompt !== undefined && rawInputs.prompt !== '') {
+            if (op === 'image.edit') serviceInputs.prompt = rawInputs.prompt;
+            else if (serviceInputs.text === undefined && rawInputs.prompt !== undefined && rawInputs.prompt !== '') {
                 serviceInputs.text = rawInputs.prompt;
             }
             if (serviceInputs.conf === undefined && rawInputs.confidence !== undefined && rawInputs.confidence !== '') {
@@ -341,7 +343,8 @@ class AiBridge {
                 serviceInputs.session_id = this.embeddingCache.get(imageHash);
             }
 
-            const cacheKey = imageHash && !rawInputs.maskDataUrl && !rawInputs.trimapDataUrl
+            // The same words give another picture each time
+            const cacheKey = imageHash && op !== 'image.edit' && !rawInputs.maskDataUrl && !rawInputs.trimapDataUrl
                 ? `${op}:${imageHash}:${JSON.stringify({ ...serviceInputs, image: undefined })}`
                 : null;
             if (cacheKey && this.resultCache.has(cacheKey)) {

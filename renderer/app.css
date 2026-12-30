@@ -93,16 +93,6 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 @media (max-height: 820px) { .editor-rail :is(.rail-btn, .photo-tool) { height: 27px; } }
 .editor-rail .photo-tool.is-active { color: var(--vwnr-accent-text); }
 .editor-rail .photo-tool.is-active::before { background: var(--vwnr-surface-3); }
-.editor-rail .pe-ai-action-btn { color: var(--vwnr-accent-text); }
-.editor-rail .pe-ai-action-btn::before { background: var(--vwnr-accent-softer); }
-.editor-rail .pe-ai-action-btn:hover { color: var(--vwnr-accent-text); }
-.editor-rail .pe-ai-action-btn:hover::before { background: var(--vwnr-accent-soft); }
-.editor-rail .pe-ai-action-btn.applied::before { box-shadow: inset 0 0 0 1px var(--vwnr-success); }
-.pe-ai-label { font: 700 12px var(--vwnr-font-ui); }
-.ai-applied-badge {
-  position: absolute; top: 2px; right: 4px; width: 12px; height: 12px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  background: var(--vwnr-success); color: var(--vwnr-surface);
-}
 .editor-main { position: relative; display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .editor-viewport { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--ui-canvas); touch-action: none; }
 #photo-editor-canvas { flex: none; touch-action: none; }  /* no shadow: the canvas is CSS-scaled, so a shadow grows with zoom */
@@ -146,11 +136,11 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 .editor-history button[aria-current="step"] { background: var(--vwnr-surface-3); font-weight: 600; }
 .editor-history .is-future button { color: var(--vwnr-faint); }
 .editor-dock[hidden], .editor-panels-hidden .editor-side { display: none; }
-.editor-options { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.editor-options { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
 .editor-options:not(:has(> :not([hidden]):not(:empty))) { display: none; }
-#photo-editor-tool-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+#photo-editor-tool-options { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 #photo-editor-tool-options:empty { display: none; }
-.editor-options label, #photo-editor-tool-options, #photo-editor-adjustments label {
+.editor-options label, #photo-editor-tool-options {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; font-size: 13px;
 }
 .editor-options [hidden] { display: none !important; }
@@ -160,16 +150,12 @@ svg[stroke="currentColor"] { stroke-linecap: round; stroke-linejoin: round; }
 }
 .editor-panel input[type="range"] { min-height: 22px; width: 120px; }
 .editor-panel input[type="color"] { width: 30px; height: 24px; border: 0; padding: 2px; background: transparent; cursor: pointer; }
-.editor-panel #photo-editor-tool-options button, #photo-editor-adjustments .pe-filter-btn, #photo-editor-adjustments .pe-reset-btn {
+.editor-panel #photo-editor-tool-options button {
   min-height: 26px; padding: 0 8px; border: 1px solid var(--vwnr-line-2); border-radius: var(--vwnr-radius-sm);
   background: var(--vwnr-surface-2); font-size: 13px; font-weight: 500;
   transition: background var(--vwnr-fast) var(--vwnr-ease);
 }
-.editor-panel #photo-editor-tool-options button:hover, #photo-editor-adjustments :is(.pe-filter-btn, .pe-reset-btn):hover { background: var(--vwnr-surface-3); }
-#photo-editor-adjustments, #photo-editor-effects { flex-direction: column; align-items: stretch; gap: 0; }
-#photo-editor-adjustments[style*="flex"] { display: flex; }
-.pe-filter-row { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
-#photo-editor-adjustments .pe-filter-btn.is-on { background: var(--vwnr-accent-softer); border-color: var(--vwnr-accent-soft); color: var(--vwnr-accent-text); }
+.editor-panel #photo-editor-tool-options button:hover { background: var(--vwnr-surface-3); }
 
 /* Caption: file name, unsaved mark and zoom in one small chip at the bottom left. */
 .editor-caption {
